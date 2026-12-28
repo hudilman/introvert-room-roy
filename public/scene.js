@@ -37,7 +37,7 @@ export const HOTSPOTS = [
     const [half, up, down] = SEAT_AREA[s.kind];
     return { type: 'seat', seat, label: SEAT_LABEL[s.kind], x: s.x - half, y: s.y - up, w: half * 2, h: up + down };
   }),
-  { type: 'table', label: 'Duduk di meja', x: 625, y: 440, w: 150, h: 145 },
+  { type: 'table', label: 'Main di meja: puzzle & balok', x: 625, y: 440, w: 150, h: 145 },
 ];
 
 /** Benda yang diberi label saat tombol bantuan ditekan; tempat duduk sejenis cukup satu label. */
@@ -771,6 +771,23 @@ function drawMiniGame(c, game) {
   c.restore();
 }
 
+/** Balok dan keping puzzle di atas meja: tanda bahwa di sini tempat bermain. */
+function drawToys(c) {
+  const { x, top } = TABLE;
+  const brick = (bx, by, w, color) => {
+    for (let i = 0; i < w; i++) {
+      box(c, bx + 2 + i * 7, by - 3, 5, 4, 1, shade(color, 0.15));
+    }
+    box(c, bx, by, w * 7 + 2, 8, 1.5, color);
+  };
+  brick(x - 26, top + 13, 3, '#4373c9');
+  brick(x - 22, top + 5, 2, '#f5c838');
+  brick(x - 1, top + 17, 2, '#d1493f');
+  box(c, x + 17, top + 8, 11, 9, 1.5, '#9160bd');
+  oval(c, x + 22.5, top + 7.5, 2.6, 2.4, '#9160bd');
+  oval(c, x + 28.5, top + 12.5, 2.6, 2.4, '#9160bd');
+}
+
 function drawTable(c, lamp, t, game) {
   const { x, y, top } = TABLE;
   oval(c, x, y + 4, 60, 15, 'rgba(0,0,0,.32)');
@@ -797,6 +814,7 @@ function drawTable(c, lamp, t, game) {
     c.stroke();
   }
   if (game) drawMiniGame(c, game);
+  else drawToys(c);
   // Lampu meja
   oval(c, x, top - 2, 15, 6, '#2d2430');
   c.fillStyle = '#3b303c';

@@ -30,6 +30,18 @@
           </div>
         </header>
 
+        <div id="modes" role="radiogroup" aria-label="Cara masuk"></div>
+        <p id="modeHint" class="hint"></p>
+
+        <div id="codeField">
+          <label for="code" id="codeLabel"></label>
+          <input id="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Mis. ABCD-2345">
+        </div>
+        <div id="passwordField">
+          <label for="password" id="passwordLabel"></label>
+          <input id="password" type="password" maxlength="64">
+        </div>
+
         <label for="name">Nama panggilan</label>
         <input id="name" maxlength="16" autocomplete="nickname" placeholder="Mis. Rara" required>
 
@@ -47,11 +59,6 @@
           <legend>Warna baju</legend>
           <div id="colors"></div>
         </fieldset>
-
-        <div id="passwordField" hidden>
-          <label for="password">Kata sandi</label>
-          <input id="password" type="password" maxlength="64" autocomplete="current-password" placeholder="Tanya temanmu">
-        </div>
 
         <p id="joinError" class="error" role="alert" hidden></p>
         <button id="joinBtn" class="primary">Masuk ruangan</button>
@@ -137,6 +144,8 @@
           <button id="sipBtn" class="act" hidden>Seruput kopi</button>
           <div id="chords" role="group" aria-label="Petik gitar" hidden></div>
           <button id="gameBtn" class="pill" hidden>Tic-tac-toe</button>
+          <button id="puzzleBtn" class="pill" hidden>Puzzle</button>
+          <button id="bricksBtn" class="pill" hidden>Rakit balok</button>
         </div>
         <div id="emotes" class="menu" role="group" aria-label="Pilih emote" hidden></div>
         <div id="replyBar" hidden>
@@ -209,7 +218,36 @@
       <button class="icon plain" data-close data-icon="close" aria-label="Tutup daftar orang"></button>
     </header>
     <ul id="peopleList"></ul>
-    <p class="hint">Seseorang dikeluarkan selama 15 menit kalau lebih dari separuh orang lainnya setuju. Butuh minimal 3 orang di ruangan.</p>
+    <p class="hint">Host bisa langsung mengeluarkan orang. Tamu bisa lewat voting: minimal 3 orang di ruangan, dan lebih dari separuh orang lainnya setuju. Yang dikeluarkan tidak bisa masuk selama 15 menit.</p>
+    <button id="accessBtn" class="primary" hidden>Undang teman</button>
+  </dialog>
+
+  <dialog id="accessDialog" aria-labelledby="accessTitle">
+    <header>
+      <h2 id="accessTitle">Undang teman</h2>
+      <button class="icon plain" data-close data-icon="close" aria-label="Tutup undangan"></button>
+    </header>
+    <p class="hint">Temanmu cukup memakai kode atau tautan ini, tanpa kata sandimu. Kamu juga butuh kode ini, bersama kata sandimu, untuk masuk lagi sebagai host dari perangkat lain.</p>
+    <label for="inviteCode">Kode undangan</label>
+    <div class="copy-row">
+      <input id="inviteCode" readonly>
+      <button id="copyCode" class="soft">Salin</button>
+    </div>
+    <label for="inviteLink">Tautan undangan</label>
+    <div class="copy-row">
+      <input id="inviteLink" readonly>
+      <button id="copyLink" class="soft">Salin</button>
+    </div>
+    <p id="localHint" class="hint" hidden>Alamat ini hanya bisa dibuka di komputer ini. Untuk mengundang dari perangkat lain, pasang ruangan di server dulu.</p>
+    <button id="renewCode" class="soft">Ganti kode undangan</button>
+    <p class="hint">Kode lama langsung tidak berlaku. Yang sudah di dalam tetap di dalam, tapi butuh kode baru kalau keluar atau koneksinya terputus.</p>
+    <form id="passwordForm" novalidate>
+      <label for="newPassword">Ganti kata sandi host</label>
+      <div class="copy-row">
+        <input id="newPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Minimal 8 karakter">
+        <button class="soft">Simpan</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="vinylDialog" aria-labelledby="vinylTitle">
@@ -222,6 +260,71 @@
     <p class="hint">Setelah beberapa menit, lanjut sendiri ke lagu berikutnya.</p>
     <div id="trackList" role="group" aria-label="Pilih lagu"></div>
     <button id="musicStop" class="soft">Matikan musik</button>
+  </dialog>
+
+  <dialog id="puzzleDialog" aria-labelledby="puzzleTitle">
+    <header>
+      <h2 id="puzzleTitle">Puzzle</h2>
+      <button id="puzzleVoice" class="pill"></button>
+      <button class="icon plain" data-close data-icon="close" aria-label="Tutup puzzle"></button>
+    </header>
+    <div id="puzzlePicker">
+      <p class="hint">Disusun bersama orang di kursi seberang. Kalau belum selesai, bisa dilanjutkan lain kali.</p>
+      <div id="puzzlePictures" role="group" aria-label="Pilih gambar"></div>
+      <div id="puzzleSizes" role="group" aria-label="Jumlah keping"></div>
+      <div class="puzzle-tools">
+        <button id="puzzleBack" class="soft">Kembali</button>
+        <button id="puzzleStart" class="primary">Mulai</button>
+      </div>
+    </div>
+    <div id="photoCrop" hidden>
+      <p class="hint">Geser gambarnya untuk memilih bagian yang dijadikan puzzle.</p>
+      <canvas id="cropCanvas" aria-label="Potongan gambar. Seret untuk menggeser."></canvas>
+      <label for="cropZoom">Perbesar</label>
+      <input id="cropZoom" type="range" min="1" max="4" step="0.01" value="1">
+      <p class="hint">Gambarnya disimpan di server dan bisa dilihat semua orang di ruangan ini.</p>
+      <div class="puzzle-tools">
+        <button id="cropCancel" class="soft">Batal</button>
+        <button id="cropSave" class="primary">Tambahkan</button>
+      </div>
+    </div>
+    <input id="puzzleFile" type="file" accept="image/*" hidden>
+    <div id="puzzleTable" hidden>
+      <canvas id="puzzle" aria-label="Meja puzzle. Seret keping ke tempatnya di dalam bingkai."></canvas>
+    </div>
+    <p id="puzzleStatus" role="status"></p>
+    <div id="puzzleTools" class="puzzle-tools" hidden>
+      <button id="puzzlePeek" class="soft" aria-pressed="false">Intip gambar</button>
+      <button id="puzzleNew" class="soft">Ganti puzzle</button>
+    </div>
+  </dialog>
+
+  <dialog id="bricksDialog" aria-labelledby="bricksTitle">
+    <header>
+      <h2 id="bricksTitle">Rakit balok</h2>
+      <button id="bricksVoice" class="pill"></button>
+      <button class="icon plain" data-close data-icon="close" aria-label="Tutup rakit balok"></button>
+    </header>
+    <div id="bricksPicker">
+      <p class="hint">Dirakit bersama orang di kursi seberang. Kalau belum selesai, bisa dilanjutkan lain kali.</p>
+      <div id="bricksModels" role="group" aria-label="Pilih yang mau dirakit"></div>
+      <div class="puzzle-tools">
+        <button id="bricksBack" class="soft">Kembali</button>
+        <button id="bricksStart" class="primary">Mulai</button>
+      </div>
+    </div>
+    <div id="bricksTable" hidden>
+      <canvas id="bricks" aria-label="Meja rakit. Pilih balok di bawah, lalu ketuk tempatnya."></canvas>
+      <div id="bricksParts" class="parts" role="group" aria-label="Pilih balok"></div>
+      <div id="bricksColors" role="group" aria-label="Pilih warna"></div>
+    </div>
+    <p id="bricksStatus" role="status"></p>
+    <div id="bricksTools" class="puzzle-tools" hidden>
+      <button id="bricksTurn" class="soft">Putar meja</button>
+      <button id="bricksRotate" class="soft">Putar balok</button>
+      <button id="bricksRemove" class="soft" aria-pressed="false">Lepas</button>
+      <button id="bricksNew" class="soft">Ganti</button>
+    </div>
   </dialog>
 
   <dialog id="paintDialog" aria-labelledby="paintTitle">

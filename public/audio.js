@@ -487,6 +487,12 @@ export function playChord(name) {
 }
 
 /** Bunyi pelan untuk pesan baru saat tab tidak sedang dilihat. */
+/** Keping puzzle atau balok terpasang; `done` = semuanya selesai. */
+export function snap(done) {
+  if (!effectsOn) return;
+  bell(done ? [72, 76, 79, 84] : [76], done ? 0.13 : 0, 0.05);
+}
+
 export function ping() {
   bell([79, 84], 0.09, 0.05);
 }

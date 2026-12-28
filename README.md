@@ -1,6 +1,6 @@
 # Introvert Room
 
-Ruang virtual 2D malam hujan untuk maksimal 10 orang. Ada ruang Utama dan ruang Meeting. Batasnya bisa diubah lewat `MAX_PLAYERS` di `public/world.js` (tambahkan juga titik di `SPAWNS`).
+Ruang virtual 2D malam hujan. Tiap host membuat ruangannya sendiri, masing-masing untuk maksimal 10 orang. Di dalamnya ada ruang Utama dan ruang Meeting. Batasnya bisa diubah lewat `MAX_PLAYERS` di `public/world.js` (tambahkan juga titik di `SPAWNS`).
 
 ## Jalankan di komputer sendiri
 
@@ -8,11 +8,26 @@ Butuh Node.js 20.12 atau lebih baru.
 
 ```bash
 npm install
-cp .env.example .env   # lalu isi ROOM_PASSWORD
 npm start        # http://localhost:3000
 ```
 
-`ROOM_PASSWORD` adalah satu kata sandi bersama untuk semua orang. Kalau kosong, siapa pun bisa masuk. Port bisa diganti lewat `PORT`. Setiap perubahan `.env` butuh restart server.
+Port bisa diganti lewat `PORT` di `.env` (contohnya di `.env.example`). Setiap perubahan `.env` butuh restart server.
+
+## Ruangan, host & kode undangan
+
+Layar masuk punya tiga pilihan:
+
+- **Buat baru**: membuat ruangan sendiri dengan kata sandi host (minimal 8 karakter). Server membuat kode undangan acak.
+- **Diundang**: masuk sebagai tamu dengan kode atau tautan undangan, tanpa kata sandi.
+- **Saya host**: masuk lagi ke ruangan sendiri dengan kode ruangan dan kata sandi host. Kode lama yang sudah diganti tetap berlaku di sini.
+
+Yang perlu diketahui:
+
+- Tiap ruangan terpisah: orang, obrolan, voice, catatan, gambar, dan puzzle-nya tidak bercampur.
+- Host melihat kode, mengganti kode, dan mengganti kata sandi lewat jumlah orang (mis. `3/10`) > **Undang teman**. Siapa pun yang masuk dengan kata sandi adalah host.
+- Setelah kode diganti, yang sudah di dalam tetap di dalam, tapi butuh kode baru kalau keluar atau koneksinya terputus.
+- Batasnya 200 ruangan per server (`MAX_ROOMS`) dan 10 ruangan baru per IP per hari (`ROOMS_PER_DAY`). Ruangan yang 60 hari tidak dipakai dihapus beserta isinya.
+- Kata sandi disimpan sebagai hash di `data/access.json`, jadi tidak bisa dibaca kembali kalau lupa.
 
 ## Kontrol
 
@@ -32,6 +47,8 @@ npm start        # http://localhost:3000
 | Balas pesan / beri reaksi | Buka log chat, lalu tombol `…` di samping pesan | Sama |
 | Lihat siapa di sini / voting keluarkan orang | Klik jumlah orang (mis. `3/10`) | Sama |
 | Tic-tac-toe | Duduk berdua di meja tengah, tekan Tic-tac-toe, lalu lawan menerima ajakannya | Sama |
+| Puzzle bersama | Duduk di meja tengah, tekan Puzzle, pilih gambar (atau tambahkan gambar sendiri) dan jumlah keping; teman ikut dari kursi seberang | Sama |
+| Rakit balok bersama | Duduk di meja tengah, tekan Rakit balok, pilih tokoh atau rakit bebas; pilih balok lalu ketuk tempatnya | Sama |
 | Ganti gaya rambut | Tombol Gaya | Ikon gunting |
 | Pindah ruangan | Tombol Meeting / Utama di kiri atas; Meeting langsung memakai voice | Sama |
 | Voice chat di ruang utama | Tombol Voice untuk mendengar, lalu Bicara untuk menyalakan mikrofon | Sama |
@@ -47,6 +64,9 @@ public/world.js        Posisi kursi, rintangan, batas teks (dipakai server & kli
 public/scene.js        Semua gambar Canvas
 public/app.js          Input, sinkronisasi, UI
 public/audio.js        Hujan & lo-fi sintetis
+public/puzzle.js       Puzzle bersama: gambar, bentuk keping, meja
+public/bricks.js       Meja rakit balok (gambar isometrik & kontrol)
+public/bricks-data.js  Ukuran, model & aturan balok (dipakai server & klien)
 public/rtc.js          Sambungan WebRTC antar browser
 public/voice.js        Voice chat
 public/denoise.js      Peredam bising RNNoise
@@ -73,7 +93,7 @@ cd introvert-room
 cp .env.example .env
 openssl rand -hex 32                    # salin hasilnya untuk TURN_SECRET
 curl -4 https://ifconfig.me             # IP publik VPS untuk TURN_HOST
-nano .env                               # isi ROOM_PASSWORD, TURN_HOST, TURN_SECRET
+nano .env                               # isi TURN_HOST, TURN_SECRET
 sudo docker compose up -d --build
 curl http://127.0.0.1:3000/healthz      # {"ok":true,"rooms":0}
 ```
@@ -119,11 +139,12 @@ Memperbarui aplikasi: `git pull`, lalu `sudo docker compose up -d --build`. Meli
 
 ## Perlu diketahui
 
-- Catatan tempel dan gambar disimpan di `data/rooms.json` (di Docker: volume `room-data`), jadi tetap ada setelah restart. Ruangan yang 60 hari tidak dipakai dibersihkan.
+- Catatan tempel, gambar, puzzle, dan rakitan balok disimpan di `data/rooms.json` (di Docker: volume `room-data`), jadi tetap ada setelah restart. Ruangan yang 60 hari tidak dipakai dibersihkan.
+- Gambar puzzle unggahan disimpan di `data/photos/`, paling banyak 12 per ruangan. Browser memperkecilnya dulu menjadi JPEG baru (maks. 300 KB), jadi data lokasi dari kamera tidak ikut terkirim. Semua orang di meja bisa menambah; yang bisa menghapus hanya host dan pengunggahnya. Alamat gambarnya acak, tapi siapa pun yang mendapat alamat itu bisa membukanya. Gambar ikut terhapus bersama ruangannya.
 - 20 pesan chat terakhir disimpan di memory server untuk orang yang baru masuk, tidak pernah ditulis ke disk, dan hilang saat ruangan kosong.
 - Pemandangan jendela mengikuti jam perangkat, dan hujannya kadang reda. Untuk mencoba suasana lain, buka alamat dengan `?jam=17:45` atau `?hujan=0`.
 - Kata kasar di nama, chat, dan catatan diganti `***`. Daftarnya di `kata-kasar.js`; restart server setelah mengubahnya. Ejaan yang sengaja diakali dan gambar di papan tetap bisa lolos.
-- Voting mengeluarkan orang butuh minimal 3 orang dan persetujuan lebih dari separuh orang lainnya. Yang dikeluarkan tidak bisa masuk selama 15 menit dari perangkat atau IP yang sama; kalau IP-nya dipakai bersama orang lain di ruangan, hanya tab itu yang ditolak. Kalau ia terus kembali, ganti `ROOM_PASSWORD`.
+- Host bisa langsung mengeluarkan siapa pun lewat daftar orang. Tamu memakai voting, yang butuh minimal 3 orang dan persetujuan lebih dari separuh orang lainnya. Yang dikeluarkan tidak bisa masuk selama 15 menit dari perangkat atau IP yang sama; kalau IP-nya dipakai bersama orang lain di ruangan, hanya tab itu yang ditolak. Kalau ia terus kembali, ganti kode undangannya.
 - Mendengar voice bisa tanpa mikrofon dan tanpa HTTPS. Berbicara dan share layar butuh HTTPS (atau `localhost`). Suaranya langsung antar browser dan terenkripsi; server hanya mengantar perkenalan lewat Socket.io. Kalau jaringan memblokir sambungan langsung, suara dan layar diteruskan oleh coturn di VPS, tetap terenkripsi. Browser menghubungi server STUN publik Cloudflare dan Google, dan IP peserta bisa terlihat oleh peserta voice lain.
 - Orang yang sedang di ruang Meeting tetap terlihat di ruang Utama dengan kacamata VR; barang bawaannya ditaruh.
 - Ruang meeting adalah saluran voice terpisah: suaranya tidak terdengar di ruang Utama, dan sebaliknya. Siapa pun di ruangan bisa masuk, jadi meeting ini tidak privat. Hanya satu orang yang bisa berbagi layar pada satu waktu.
@@ -133,5 +154,5 @@ Memperbarui aplikasi: `git pull`, lalu `sudo docker compose up -d --build`. Meli
 - Untuk memasang di HP: buka lewat HTTPS, lalu pilih "Tambahkan ke layar utama" di menu browser.
 - Kucing pindah tempat rata-rata tiap 90 detik (`CAT_SECONDS`).
 - Jalankan satu instance saja. Beberapa instance butuh penyimpanan bersama (mis. Redis).
-- Siapa pun yang tahu alamat web dan kata sandinya bisa masuk. Salah kata sandi 10 kali memblokir IP itu selama 5 menit.
+- Siapa pun yang tahu alamat web bisa membuat ruangan sendiri, tapi hanya bisa masuk ke ruangan orang lain dengan kode undangannya. Salah kode atau kata sandi 10 kali memblokir IP itu selama 5 menit.
 - Warna baju tidak boleh sama dalam satu ruangan, jadi jumlah `COLORS` harus minimal `MAX_PLAYERS`.

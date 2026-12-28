@@ -102,6 +102,14 @@ export const PAINT = {
   sizes: [5, 12, 28],
 };
 
+// Puzzle bersama di meja tengah. Bingkai gambarnya di x,y berukuran pw x ph; sisanya tempat keping berserakan.
+export const PUZZLE = {
+  w: 800, h: 920, x: 100, y: 30, pw: 600, ph: 450,
+  sizes: { 12: [4, 3], 24: [6, 4], 48: [8, 6] }, // jumlah keping -> kolom, baris
+  maxPhotos: 12, photoBytes: 300_000, // gambar unggahan per ruangan, dan ukuran tiap berkasnya
+  pictures: ['Senja di Pantai', 'Balon Udara', 'Kucing Berdua', 'Kebun Kincir'], // gambarnya di puzzle.js, urutannya sama
+};
+
 // Reaksi untuk pesan di log chat (nama ikon di icons.js)
 export const REACTIONS = ['heart', 'laugh', 'clap', 'shock', 'nod'];
 

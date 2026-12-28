@@ -31,6 +31,7 @@ export const ICONS = {
   scissors: 'M9 6.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM9 17.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM8.3 8.4L20 18M8.3 15.6L20 6',
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   close: 'M6 6l12 12M18 6L6 18',
+  photo: 'M3 6h18v14H3zM3 17l5-5 4 4 3.5-3.5L21 18M9 10a1.3 1.3 0 1 1-2.6 0A1.3 1.3 0 0 1 9 10',
 };
 
 export const iconSvg = (name) =>
