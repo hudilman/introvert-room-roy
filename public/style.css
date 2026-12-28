@@ -698,6 +698,29 @@ dialog:not([open]) { transform: translateY(10px) scale(0.98); }
 #bricksModels canvas { display: block; width: 100%; aspect-ratio: 800 / 880; margin-bottom: 4px; }
 #bricksModels small { display: block; color: var(--muted); }
 
+/* ---------- Di balik jam dinding ---------- */
+
+#questDialog { width: min(660px, calc(100% - 16px)); max-height: calc(100dvh - 12px); padding: 8px 12px 12px; overflow-y: auto; }
+#questDialog > * { flex-shrink: 0; }
+#questDialog header h2 { flex: 1; }
+#questChapters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+#questChapters button { display: flex; flex-direction: column; gap: 3px; align-items: center; padding: 10px 6px; line-height: 1.25; background: rgba(255, 226, 190, 0.1); border: 3px solid transparent; border-radius: 12px; }
+#questChapters button[aria-pressed="true"] { border-color: var(--amber); }
+#questChapters small { color: var(--amber); }
+#questRoles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+#questRoles button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 10px; background: rgba(255, 226, 190, 0.1); border: 3px solid transparent; border-radius: var(--radius); }
+#questRoles button[aria-pressed="true"] { border-color: var(--amber); }
+#questRoles button:disabled { opacity: 0.6; }
+#questRoles b { font-size: 17px; }
+#questRoles small { color: var(--muted); line-height: 1.35; }
+#questRoles span { margin-top: auto; padding-top: 4px; font-weight: 700; color: var(--amber); }
+#quest { display: block; width: min(100%, calc((100dvh - 226px) * 800 / 900)); aspect-ratio: 800 / 900; margin: 6px auto 0; background: #17101f; border-radius: 12px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+#questGlyphs { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+#questGlyphs button { width: 58px; height: 46px; padding: 0; background: rgba(255, 226, 190, 0.12); border: 3px solid transparent; border-radius: 12px; }
+#questGlyphs canvas { display: block; width: 32px; height: 32px; margin: auto; }
+#questGlyphs button[aria-pressed="true"] { border-color: var(--amber); }
+#questStatus { min-height: 42px; margin-top: 6px; color: var(--muted); font-size: 14px; text-align: center; }
+
 /* ---------- HP ---------- */
 
 @media (max-width: 1150px) {

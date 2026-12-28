@@ -49,6 +49,7 @@ Yang perlu diketahui:
 | Tic-tac-toe | Duduk berdua di meja tengah, tekan Tic-tac-toe, lalu lawan menerima ajakannya | Sama |
 | Puzzle bersama | Duduk di meja tengah, tekan Puzzle, pilih gambar (atau tambahkan gambar sendiri) dan jumlah keping; teman ikut dari kursi seberang | Sama |
 | Rakit balok bersama | Duduk di meja tengah, tekan Rakit balok, pilih tokoh atau rakit bebas; pilih balok lalu ketuk tempatnya | Sama |
+| Petualangan berdua | Klik jam dinding, pilih satu dari tiga bab, lalu masing-masing pilih satu peran | Sama |
 | Ganti gaya rambut | Tombol Gaya | Ikon gunting |
 | Pindah ruangan | Tombol Meeting / Utama di kiri atas; Meeting langsung memakai voice | Sama |
 | Voice chat di ruang utama | Tombol Voice untuk mendengar, lalu Bicara untuk menyalakan mikrofon | Sama |
@@ -67,6 +68,8 @@ public/audio.js        Hujan & lo-fi sintetis
 public/puzzle.js       Puzzle bersama: gambar, bentuk keping, meja
 public/bricks.js       Meja rakit balok (gambar isometrik & kontrol)
 public/bricks-data.js  Ukuran, model & aturan balok (dipakai server & klien)
+public/quest.js        Petualangan "Di Balik Jam Dinding" (gambar & kontrol)
+public/quest-data.js   Peta & aturan jalannya (dipakai server & klien)
 public/rtc.js          Sambungan WebRTC antar browser
 public/voice.js        Voice chat
 public/denoise.js      Peredam bising RNNoise
@@ -139,7 +142,7 @@ Memperbarui aplikasi: `git pull`, lalu `sudo docker compose up -d --build`. Meli
 
 ## Perlu diketahui
 
-- Catatan tempel, gambar, puzzle, dan rakitan balok disimpan di `data/rooms.json` (di Docker: volume `room-data`), jadi tetap ada setelah restart. Ruangan yang 60 hari tidak dipakai dibersihkan.
+- Catatan tempel, gambar, puzzle, rakitan balok, dan progres petualangan disimpan di `data/rooms.json` (di Docker: volume `room-data`), jadi tetap ada setelah restart. Ruangan yang 60 hari tidak dipakai dibersihkan.
 - Gambar puzzle unggahan disimpan di `data/photos/`, paling banyak 12 per ruangan. Browser memperkecilnya dulu menjadi JPEG baru (maks. 300 KB), jadi data lokasi dari kamera tidak ikut terkirim. Semua orang di meja bisa menambah; yang bisa menghapus hanya host dan pengunggahnya. Alamat gambarnya acak, tapi siapa pun yang mendapat alamat itu bisa membukanya. Gambar ikut terhapus bersama ruangannya.
 - 20 pesan chat terakhir disimpan di memory server untuk orang yang baru masuk, tidak pernah ditulis ke disk, dan hilang saat ruangan kosong.
 - Pemandangan jendela mengikuti jam perangkat, dan hujannya kadang reda. Untuk mencoba suasana lain, buka alamat dengan `?jam=17:45` atau `?hujan=0`.

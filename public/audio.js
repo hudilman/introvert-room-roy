@@ -487,6 +487,14 @@ export function playChord(name) {
 }
 
 /** Bunyi pelan untuk pesan baru saat tab tidak sedang dilihat. */
+/** Bunyi petualangan: 'good' langkah terbuka, 'bad' lonceng sumbang, 'light' jembatan menyala. */
+export function questSound(kind) {
+  if (!effectsOn) return;
+  if (kind === 'turn') bell([64], 0.1, 0.03);
+  else if (kind === 'bad') bell([61, 60], 0.12, 0.06);
+  else bell(kind === 'good' ? [67, 71, 74, 79] : [83, 88], 0.11, kind === 'good' ? 0.06 : 0.03);
+}
+
 /** Keping puzzle atau balok terpasang; `done` = semuanya selesai. */
 export function snap(done) {
   if (!effectsOn) return;

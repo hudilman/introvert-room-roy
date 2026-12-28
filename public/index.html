@@ -143,6 +143,7 @@
           <button id="dropBtn" class="pill" hidden></button>
           <button id="sipBtn" class="act" hidden>Seruput kopi</button>
           <div id="chords" role="group" aria-label="Petik gitar" hidden></div>
+          <button id="questBtn" class="act" hidden>Ikut ke balik jam</button>
           <button id="gameBtn" class="pill" hidden>Tic-tac-toe</button>
           <button id="puzzleBtn" class="pill" hidden>Puzzle</button>
           <button id="bricksBtn" class="pill" hidden>Rakit balok</button>
@@ -296,6 +297,31 @@
     <div id="puzzleTools" class="puzzle-tools" hidden>
       <button id="puzzlePeek" class="soft" aria-pressed="false">Intip gambar</button>
       <button id="puzzleNew" class="soft">Ganti puzzle</button>
+    </div>
+  </dialog>
+
+  <dialog id="questDialog" aria-labelledby="questTitle">
+    <header>
+      <h2 id="questTitle">Di Balik Jam Dinding</h2>
+      <button id="questVoice" class="pill"></button>
+      <button class="icon plain" data-close data-icon="close" aria-label="Keluar dari balik jam"></button>
+    </header>
+    <div id="questLobby">
+      <p>Jam di ruangan ini berhenti pukul 11.11. Kalian mengecil dan masuk ke dalamnya untuk menghidupkannya lagi.</p>
+      <p class="hint">Untuk dua orang. Yang kalian lihat berbeda, jadi ceritakan apa yang ada di layarmu. Tidak ada batas waktu, dan tidak ada yang bisa kalah.</p>
+      <div id="questChapters" role="group" aria-label="Pilih bab"></div>
+      <div id="questRoles"></div>
+    </div>
+    <div id="questPlay" hidden>
+      <canvas id="quest" aria-label="Di dalam jam. Klik lantai untuk berjalan, klik benda untuk memakainya."></canvas>
+      <div id="questGlyphs" role="group" aria-label="Simbol lentera"></div>
+    </div>
+    <p id="questStatus" role="status"></p>
+    <div id="questTools" class="puzzle-tools" hidden>
+      <button id="questHint" class="soft" hidden></button>
+      <button id="questNext" class="primary" hidden></button>
+      <button id="questMenu" class="soft">Pilih bab</button>
+      <button id="questNew" class="soft">Ulang dari awal</button>
     </div>
   </dialog>
 

@@ -4,7 +4,7 @@ import {
 import { GUIDE, createScene, drawAvatar, hotspotAt } from './scene.js';
 import { iconSvg } from './icons.js';
 import {
-  ping, playChord, playTrack, purr, setDucked, setEffects, setMusicAudible, setRain, setRainLevel, snap, unlockAudio, wakeAudio,
+  ping, playChord, playTrack, purr, setDucked, setEffects, setMusicAudible, setRain, setRainLevel, questSound, snap, unlockAudio, wakeAudio,
 } from './audio.js';
 import { outside } from './weather.js';
 import { setTurnServers } from './rtc.js';
@@ -13,6 +13,8 @@ import { canShare, createScreen } from './screen.js';
 import { createCropper, createPuzzle, photoUrl, pictureOf } from './puzzle.js';
 import { BRICKS, MODELS } from './bricks-data.js';
 import { createBricks, drawModel, drawPart } from './bricks.js';
+import { CHAPTERS, ROLES } from './quest-data.js';
+import { GLYPHS, createQuest, drawGlyph } from './quest.js';
 
 const $ = (id) => document.getElementById(id);
 const socket = window.io({ autoConnect: true });
@@ -41,6 +43,7 @@ let vote = null; // voting yang sedang berjalan
 let voteTick = 0;
 let lastMessage = 0;
 let dimIndex = 0;
+let questCalled = false; // ada teman yang menunggu di balik jam
 
 // Gerak pemain lokal
 const keys = new Set();
@@ -86,6 +89,7 @@ let toastTimer;
 function toast(text, ms = 2600) {
   if ($('puzzleDialog').open) puzzleNote(text, ms); // toast tertutup dialog
   if ($('bricksDialog').open) bricksNote(text, ms);
+  if ($('questDialog').open) questNote(text, ms);
   $('toast').textContent = text;
   $('toast').classList.add('show');
   clearTimeout(toastTimer);
@@ -280,7 +284,7 @@ $('joinForm').addEventListener('submit', (e) => {
 
 function join(profile) {
   $('joinBtn').disabled = true;
-  if (!socket.connected) socket.connect();
+  if (!socket.active) socket.connect(); // yang sedang menyambung jangan disambung dua kali, nanti malah diputus
   const payload = { ...profile, token };
   socket.timeout(8000).emit('join_room', payload, (err, res) => {
     $('joinBtn').disabled = false;
@@ -359,6 +363,7 @@ function enterRoom() {
 
 function leaveRoom(message = '') {
   session = null;
+  questCalled = false;
   setMode(mode); // kodenya bisa saja sudah diganti selama di dalam
   setAccess(null);
   stopVoice();
@@ -562,6 +567,7 @@ socket.on('disconnect', (reason) => {
     return;
   }
   $('offline').hidden = false;
+  $('questDialog').close(); // masuk lagi lewat jam; progresnya tersimpan
   setInvite(null);
   setGame(null); // server juga mengakhirinya
   voice.hangUp();
@@ -753,7 +759,7 @@ function renderVoice() {
   $('voiceMute').disabled = voiceStarting;
   $('voiceMute').setAttribute('aria-pressed', voice.muted && !voice.listening);
   label('voiceLeave', 'hangup', 'Keluar voice');
-  for (const id of ['puzzleVoice', 'bricksVoice']) {
+  for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice']) {
     if (!voice.active) label(id, 'mic', 'Voice', 'Gabung voice chat');
     else label(id, voice.listening || voice.muted ? 'micOff' : 'mic', voice.listening ? 'Bicara' : voice.muted ? 'Mikrofon mati' : 'Mikrofon nyala');
     $(id).disabled = voiceStarting;
@@ -909,7 +915,7 @@ $('voiceMute').addEventListener('click', () => {
   renderVoice();
   announceVoice();
 });
-for (const id of ['puzzleVoice', 'bricksVoice']) $(id).addEventListener('click', () => (voice.active ? $('voiceMute').click() : enterVoice('santai')));
+for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice']) $(id).addEventListener('click', () => (voice.active ? $('voiceMute').click() : enterVoice('santai')));
 $('voiceLeave').addEventListener('click', leaveVoice);
 if (matchMedia('(max-width: 700px), (max-height: 480px)').matches) $('voiceList').open = false; // di HP dilipat dulu
 renderVoice();
@@ -1184,6 +1190,7 @@ $('room').addEventListener('click', (e) => {
   const spot = hotspotAt(pos.x, pos.y);
   if (spot?.type === 'board') openNotes();
   else if (spot?.type === 'easel') openDialog('paintDialog');
+  else if (spot?.type === 'clock') openQuest();
   else if (spot?.type === 'table' && game) openDialog('gameDialog');
   else if (typing && me()?.seat) return;
   else if (spot?.type === 'item') goItem(spot.item);
@@ -1277,7 +1284,8 @@ function updateDock() {
   updatePuzzleSeat(atTable && !inMeeting());
   updateBricksSeat(atTable && !inMeeting());
   $('dropBtn').hidden = !item;
-  $('held').hidden = !item && !atTable;
+  $('questBtn').hidden = !questCalled || inMeeting();
+  $('held').hidden = !item && !atTable && $('questBtn').hidden;
   $('chords').hidden = item !== 'guitar';
   $('sipBtn').hidden = item !== 'coffee';
   if (item) $('dropBtn').textContent = `Taruh ${ITEMS[item].label}`;
@@ -1656,7 +1664,7 @@ function setInvite(info) {
   $('invite').hidden = !forMe;
   if (!forMe) return;
   $('inviteText').textContent = `${invite.fromName} mengajakmu main tic-tac-toe.`;
-  if (document.querySelector('#puzzleDialog[open], #bricksDialog[open]')) toast(`${invite.fromName} mengajakmu main tic-tac-toe. Tutup ini dulu untuk menjawab.`, 8000);
+  if (document.querySelector('#puzzleDialog[open], #bricksDialog[open], #questDialog[open]')) toast(`${invite.fromName} mengajakmu main tic-tac-toe. Tutup ini dulu untuk menjawab.`, 8000);
 }
 socket.on('game_invite', (info, result) => {
   if (!session) return;
@@ -2202,6 +2210,186 @@ socket.on('bricks_remove', (n) => {
   renderBricks();
 });
 socket.on('bricks_hover', (brick) => bricks.setPartner(brick));
+
+/* ---------- Petualangan "Di Balik Jam Dinding" ---------- */
+
+const quest = createQuest({
+  canvas: $('quest'),
+  emit(event, data, ack) { if (socket.connected) socket.emit(event, data, ack); },
+  lookOf: (id) => players.get(id),
+  note: (text) => questNote(text, 3500),
+});
+const GLYPH_LABELS = { bulan: 'Bulan', bintang: 'Bintang', tetes: 'Tetes air', daun: 'Daun' };
+let questNoteTimer;
+let questTick = 0;
+
+function questNote(text, ms = 2600) {
+  clearTimeout(questNoteTimer);
+  $('questStatus').textContent = text;
+  questNoteTimer = setTimeout(() => { questNoteTimer = null; renderQuest(); }, ms);
+}
+
+/** Tujuan sekarang menurut peran, tanpa membocorkan jawabannya. */
+function questGoal(q) {
+  const light = q.role === 'terang';
+  const last = [
+    'Jembatannya turun! Seberangi, lalu injak pelat di depan pintu, satu orang satu.',
+    q.chapter === 1 ? 'Roda-rodanya berputar lagi! Bab 2 selesai.' : 'Seluruh mesin jamnya hidup lagi. Kalian menamatkan semua bab ini berdua!',
+  ];
+  if (q.chapter === 1) {
+    return [
+      light ? 'Berdiri di depan sebuah roda untuk melihat simbolnya, lalu ceritakan ke temanmu.' : 'Kamu tahu simbol yang benar untuk tiap roda, tapi tidak melihat isinya sekarang. Tanya temanmu, lalu putar engkolnya.',
+      light ? 'Hati-hati, sekarang ada roda yang ikut terputar. Perhatikan yang mana dan ceritakan.' : 'Simbolnya baru, dan sekarang ada roda yang ikut terputar. Cari tahu urutan yang pas.',
+      light ? 'Terbalik! Sekarang kamu yang memutar dan tahu simbol tujuannya. Tanya temanmu isi rodanya.' : 'Terbalik! Sekarang kamu yang berdiri di depan roda dan menceritakan simbolnya.',
+      ...last,
+    ][q.step];
+  }
+  if (q.chapter === 2) {
+    return [
+      light ? 'Berdiri di tempat lentera. Kamu melihat arah cermin, temanmu tahu kristal tujuannya.' : 'Kristal yang menyala adalah tujuannya. Tanya temanmu cermin mana yang perlu diputar, lalu ketuk cerminnya.',
+      light ? 'Temanmu melihat bayangan bandul. Samakan tempo dan lebar bandulmu. Coba hitung bareng.' : 'Kamu melihat bayangan bandul yang benar. Ceritakan secepat apa dan selebar berapa garis. Kalau sudah sama, pukul gong.',
+      light ? 'Terbalik! Kamu tahu kristal tujuannya dan memutar cermin. Tanya temanmu nomor yang mana.' : 'Terbalik! Berdiri di tempat garpu tala. Sekarang kamu yang melihat arah cermin.',
+      ...last,
+    ][q.step];
+  }
+  return [
+    light ? 'Temanmu perlu menyeberang. Berdiri di tempat lentera, lalu pilih simbol yang tepat. Tanya dia melihat apa.' : 'Ada simbol melayang di atas jurang. Ceritakan ke temanmu, lalu seberangi cahayanya.',
+    light ? 'Temanmu sampai di pulau. Kamu melihat sesuatu yang tidak dia lihat di antara lonceng itu.' : 'Tiga lonceng, satu yang benar. Tanya temanmu yang mana.',
+    light ? 'Tempat lentera baru muncul! Pindah ke sana. Simbolnya sudah berbeda.' : 'Ada simbol baru di jurang berikutnya. Kasih tahu temanmu.',
+    'Tarik tuas di sisi kanan. Dua-duanya harus siap.',
+    'Jembatannya turun! Injak pelat di depan pintu, satu orang satu.',
+    'Jamnya berdetak lagi! Kalian berhasil. Bab 1 selesai.',
+  ][q.step];
+}
+
+function renderQuest() {
+  const q = quest.state;
+  if (!q || !$('questDialog').open) return;
+  const playing = Boolean(q.role) && q.playing;
+  $('questTitle').textContent = playing ? `Bab ${q.chapter + 1}: ${CHAPTERS[q.chapter]}` : 'Di Balik Jam Dinding';
+  $('questLobby').hidden = playing;
+  $('questPlay').hidden = $('questTools').hidden = !playing;
+  $('questGlyphs').hidden = q.role !== 'terang' || q.chapter > 0 || q.step > 2;
+  for (const b of $('questGlyphs').children) b.setAttribute('aria-pressed', b.dataset.glyph === q.glyph);
+  const anyRole = Object.values(q.slots).some(Boolean);
+  $('questChapters').replaceChildren(...CHAPTERS.map((title, chapter) => {
+    const b = document.createElement('button');
+    for (const [tag, text] of [['small', `Bab ${chapter + 1}${q.finished.includes(chapter) ? ' \u2713' : ''}`], ['b', title]]) {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      b.append(el);
+    }
+    b.setAttribute('aria-pressed', chapter === q.chapter);
+    b.disabled = q.playing || (anyRole && !q.role);
+    b.addEventListener('click', () => send('quest_chapter', { chapter }));
+    return b;
+  }));
+  $('questRoles').replaceChildren(...Object.entries(ROLES).map(([role, { name, about }]) => {
+    const b = document.createElement('button');
+    const holder = q.slots[role];
+    const mine = holder?.id === session?.id;
+    for (const [tag, text] of [['b', name], ['small', about], ['span', mine ? 'Peranmu' : holder ? holder.name : 'Pilih']]) {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      b.append(el);
+    }
+    b.setAttribute('aria-pressed', mine);
+    b.disabled = Boolean(holder) && !mine;
+    b.addEventListener('click', () => send('quest_role', { role }));
+    return b;
+  }));
+  const ripe = playing && !q.done && !q.hint && quest.stuckFor >= q.hintAfter;
+  $('questHint').hidden = !ripe;
+  $('questHint').disabled = q.voted;
+  $('questHint').textContent = q.voted ? 'Menunggu temanmu setuju…' : q.asked ? 'Temanmu minta petunjuk. Setuju?' : 'Minta petunjuk';
+  $('questNext').hidden = !q.done || q.chapter + 1 >= CHAPTERS.length;
+  $('questNext').textContent = `Lanjut ke bab ${q.chapter + 2}`;
+  if (!$('questNew').classList.contains('sure')) $('questNew').textContent = q.done ? 'Main lagi' : 'Ulang dari awal';
+  if (questNoteTimer) return;
+  $('questStatus').textContent = playing ? (q.hint ? `Petunjuk: ${q.hint}` : questGoal(q))
+    : q.role ? 'Menunggu temanmu mengambil peran satunya. Dia bisa masuk lewat jam dinding.'
+      : q.playing ? 'Dua perannya sedang dipakai. Tunggu giliran ya.' : q.step && !q.done ? 'Progres bab ini tersimpan. Pilih peran untuk melanjutkan.' : 'Pilih bab, lalu pilih peranmu.';
+}
+
+function openQuest() {
+  send('quest_open', {}, (ok, res) => {
+    if (!ok || !session) return;
+    quest.load(res.quest);
+    questCalled = false;
+    updateDock();
+    openDialog('questDialog');
+    renderQuest();
+    quest.start();
+    clearInterval(questTick);
+    questTick = setInterval(renderQuestHint, 1000);
+  });
+}
+/** Tawaran petunjuk muncul sendiri setelah cukup lama, tanpa menunggu kabar server. */
+function renderQuestHint() {
+  const q = quest.state;
+  if (q?.playing && $('questHint').hidden && !q.hint && !q.done && quest.stuckFor >= q.hintAfter) renderQuest();
+}
+$('questDialog').addEventListener('close', () => {
+  quest.stop();
+  quest.load(null);
+  clearInterval(questTick);
+  clearTimeout(questNoteTimer);
+  questNoteTimer = null;
+  if (session && socket.connected) socket.emit('quest_close', {}, () => {});
+});
+$('questGlyphs').append(...GLYPHS.map((glyph) => {
+  const b = document.createElement('button');
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  drawGlyph(canvas.getContext('2d'), glyph, 32, 32, 25, '#ffe49a');
+  b.append(canvas);
+  b.dataset.glyph = glyph;
+  b.title = GLYPH_LABELS[glyph];
+  b.setAttribute('aria-label', GLYPH_LABELS[glyph]);
+  b.addEventListener('click', () => {
+    send('quest_glyph', { glyph });
+    if (quest.onStand < 0) questNote('Simbolnya siap. Sekarang berdiri di tempat lentera.');
+  });
+  return b;
+}));
+$('questHint').addEventListener('click', () => send('quest_hint', {}));
+confirmTwice($('questNew'), 'Yakin? Mulai dari awal', () => send('quest_new', {}));
+confirmTwice($('questMenu'), 'Keluar ke daftar bab?', () => send('quest_lobby', {}));
+$('questNext').addEventListener('click', () => send('quest_chapter', { chapter: quest.state.chapter + 1 }));
+
+socket.on('quest', (state) => {
+  if (!session || !$('questDialog').open) return;
+  const before = quest.state;
+  quest.load(state);
+  if (before?.game === state.game && before.playing && state.playing) {
+    if (state.step > before.step) {
+      questSound('good');
+      clearTimeout(questNoteTimer);
+      questNoteTimer = null;
+    } else if (state.lit.some((on, i) => on && !before.lit[i])) questSound('light');
+    else if (state.turns.some((n, i) => n !== before.turns[i]) || JSON.stringify([state.swing, state.mirrors]) !== JSON.stringify([before.swing, before.mirrors])) questSound('turn');
+    if (state.done && !before.done) quest.celebrate();
+  }
+  if (before?.playing && !state.playing && state.role) questNote('Temanmu keluar. Progres kalian tersimpan.', 4000);
+  renderQuest();
+});
+socket.on('quest_move', (pos) => quest.partnerMoved(pos));
+socket.on('quest_bell', ({ i, good }) => {
+  if (!quest.state) return;
+  quest.rang(i, good);
+  if (good) return;
+  questSound('bad');
+  questNote(quest.state.chapter ? 'Belum sama. Bandingkan lagi tempo dan lebarnya.' : 'Nadanya sumbang! Mesin jamnya cuma bersin. Coba lonceng lain.');
+});
+$('questBtn').addEventListener('click', openQuest);
+socket.on('quest_call', (name) => {
+  if (!session) return;
+  questCalled = Boolean(name);
+  updateDock();
+  if (!name) return;
+  toast(`${name} menunggu di balik jam dinding. Tekan Ikut ke balik jam.`, 6000);
+  if ($('pingBtn').getAttribute('aria-pressed') === 'true') ping();
+});
 
 /* ---------- Papan gambar bersama ---------- */
 

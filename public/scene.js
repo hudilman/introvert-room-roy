@@ -26,7 +26,8 @@ const SEAT_LABEL = { chair: 'Duduk di meja', sofa: 'Duduk di sofa', stool: 'Dudu
 
 /** Area yang bisa diklik (koordinat dunia); yang lebih atas didahulukan. */
 export const HOTSPOTS = [
-  { type: 'cat', label: 'Elus kucing', x: 0, y: 0, w: 150, h: 95 }, // posisinya mengikuti kucing
+  { type: 'cat', label: 'Elus kucing', x: 0, y: 0, w: 150, h: 95 }, // posisinya mengikuti kucing; harus tetap yang pertama
+  { type: 'clock', label: 'Masuk ke balik jam', x: CLOCK.x - 34, y: CLOCK.y - 34, w: 68, h: 68 },
   { type: 'vinyl', label: 'Pilih lagu', x: VINYL.x - 72, y: VINYL.y - 86, w: 144, h: 92 },
   { type: 'easel', label: 'Papan gambar bersama', x: EASEL.x - 50, y: EASEL.y - 122, w: 100, h: 126 },
   { type: 'board', label: 'Papan catatan', x: BOARD.x - 8, y: BOARD.y - 8, w: BOARD.w + 16, h: BOARD.h + 16 },

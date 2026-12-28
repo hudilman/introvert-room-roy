@@ -9,6 +9,9 @@ import {
   CAT_SPEED, CAT_SPOTS, CHORDS, COLORS, EMOTES, GENDERS, HAIRS, ITEMS, ITEM_RANGE, LIMITS, MAX_PLAYERS, NOTE_COLORS, PAINT, PET_RANGE, PET_SPOTS, PLAYER_SPOT, PUZZLE, REACTIONS, SEATS, SIT_RANGE, SPAWNS, TRACKS, VOTE_MIN_PLAYERS, clampToFloor, findPath, hairFor,
 } from './public/world.js';
 import { BRICKS, MODELS, cleanBrick, currentLayer, landing } from './public/bricks-data.js';
+import {
+  CHAPTERS, GLYPHS, MIRRORS, QUEST, ROLES, STAGES, inReach, isMirrors, onPlate, postsOf, spotOf, standOf, stepZone, traceBeam, turnerOf,
+} from './public/quest-data.js';
 import { censor } from './kata-kasar.js';
 
 const PASSWORD_MIN = 8;
@@ -34,6 +37,7 @@ const KEEP_MESSAGES = 50; // pesan yang masih bisa dibalas & diberi reaksi
 const VOTE_MS = (Number(process.env.VOTE_SECONDS) || 45) * 1000;
 const VOTE_PAUSE = 3 * 60_000; // jeda sebelum orang yang sama bisa divoting lagi
 const BAN_MS = 15 * 60_000;
+const HINT_MS = (Number(process.env.HINT_SECONDS) || 120) * 1000; // petualangan: petunjuk ditawarkan setelah selama ini
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 // Server TURN (coturn): perantara suara & layar saat dua browser tidak bisa tersambung langsung.
 const TURN_HOST = process.env.TURN_HOST ?? '';
@@ -200,7 +204,7 @@ function sendCode(room) {
 
 /* ---------- Penyimpanan catatan & gambar ---------- */
 
-const savedRooms = new Map(); // code -> { notes, nextNoteId, strokes, puzzle, bricks, photos, usedAt }
+const savedRooms = new Map(); // code -> { notes, nextNoteId, strokes, puzzle, bricks, photos, quest, usedAt }
 
 try {
   for (const [code, s] of Object.entries(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')))) {
@@ -213,11 +217,13 @@ try {
   }
 }
 
+const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest);
+
 let saveTimer = null;
 function writeSaved() {
   clearTimeout(saveTimer);
   saveTimer = null;
-  const used = [...savedRooms].filter(([, s]) => s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length)
+  const used = [...savedRooms].filter(([, s]) => hasContent(s))
     .sort((a, b) => b[1].usedAt - a[1].usedAt).slice(0, MAX_ROOMS);
   try {
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
@@ -327,8 +333,7 @@ function removePlayer(socket) {
     clearTimeout(room.vote?.handle);
     clearTimeout(room.invite?.handle);
     rooms.delete(room.code);
-    const { notes, strokes, puzzle, bricks, photos } = room.saved;
-    if (!notes.length && !strokes.length && !puzzle && !bricks && !photos?.length) savedRooms.delete(room.code);
+    if (!hasContent(room.saved)) savedRooms.delete(room.code);
   } else broadcastState(room);
 }
 
@@ -491,6 +496,162 @@ function syncGame(room) {
     room.holds.delete(i); // ditinggal pemegangnya: kepingnya tergeletak di posisi terakhir
     toTable(room, 'puzzle_piece', pieceInfo(room, i));
   }
+  for (const id of room.questOpen) if (!room.players.has(id)) closeQuest(room, id);
+}
+
+/* ---------- Petualangan "Di Balik Jam Dinding" ---------- */
+
+const HINTS = [[
+  'Si Gema melihat simbol melayang di atas jurang. Sebutkan simbolnya, lalu Si Terang berdiri di tempat lentera dan memilih simbol yang sama.',
+  'Si Terang melihat salah satu lonceng di pulau bercahaya. Beri tahu Si Gema lonceng yang mana.',
+  'Tempat lentera yang baru muncul di sebelah yang lama. Simbolnya juga baru, dan lagi-lagi hanya Si Gema yang melihatnya.',
+  'Ada tuas di atas dan di bawah, dua-duanya di sisi kanan. Kalian perlu siap di tuas masing-masing.',
+  'Seberangi jembatan besi, lalu masing-masing berdiri di satu pelat di depan pintu jam.',
+], [
+  'Si Terang berdiri di depan sebuah roda dan menyebutkan simbolnya. Si Gema tahu simbol tujuannya, lalu memutar engkol bernomor sama sampai cocok.',
+  'Dua engkol sekarang ikut memutar roda sebelahnya. Mulai dari roda di ujung yang tidak ikut terputar oleh engkol lain, lalu lanjut ke sebelahnya.',
+  'Perannya terbalik. Sekarang Si Gema yang berdiri di depan roda dan menyebutkan simbolnya, Si Terang yang memutar.',
+  'Seberangi jembatan besi, lalu masing-masing berdiri di satu pelat di depan pintu jam.',
+], [
+  'Si Terang berdiri di tempat lentera supaya melihat cahaya dan arah cermin. Si Gema tahu kristal yang benar. Sebutkan nomor cermin yang perlu diputar.',
+  'Samakan lebarnya dulu: hitung garis yang dicapai bandul. Lalu samakan temponya sambil menghitung bareng. Kalau sudah sama, Si Gema memukul gong.',
+  'Perannya terbalik. Si Gema berdiri di tempat garpu tala dan melihat gelombangnya, Si Terang memutar cermin dan tahu kristal yang benar.',
+  'Seberangi jembatan besi, lalu masing-masing berdiri di satu pelat di depan pintu jam.',
+]];
+const pick = (list) => list[randomInt(list.length)];
+/** Teka-teki berikutnya di bab 2 dan 3. Setelah yang terakhir, jembatannya turun. */
+function setStage(quest, stage) {
+  quest.stage = stage;
+  if (stage >= STAGES) {
+    quest.bridge = true;
+  } else if (quest.chapter === 1) {
+    quest.target = QUEST.wheels.map(() => randomInt(GLYPHS.length));
+    quest.wheels = quest.target.map((g) => (g + 1 + randomInt(GLYPHS.length - 1)) % GLYPHS.length);
+    // Tahap kedua: dua engkol ikut memutar roda sebelahnya, ke kanan atau ke kiri. Selalu bisa diselesaikan berurutan.
+    quest.link = stage === 1 ? pick([1, -1]) : 0;
+  } else if (stage === 1) {
+    quest.shadow = [randomInt(3), randomInt(3)];
+    quest.swing = quest.shadow.map((v) => (v + 1 + randomInt(2)) % 3);
+  } else {
+    const all = Array.from({ length: 2 ** MIRRORS.length }, (_, n) => MIRRORS.map((_m, i) => (n >> i) & 1));
+    const far = new Map(); // kristal -> paling sedikit berapa cermin yang harus diputar
+    do {
+      quest.mirrors = pick(all);
+      far.clear();
+      for (const m of all) {
+        const { exit } = traceBeam(m, stage);
+        far.set(exit, Math.min(far.get(exit) ?? 9, m.filter((v, i) => v !== quest.mirrors[i]).length));
+      }
+    } while (![...far.values()].some((n) => n >= 2));
+    quest.crystal = pick([...far].filter(([, n]) => n >= 2).map(([exit]) => exit));
+  }
+}
+function newQuest(chapter = 0) {
+  const first = pick(GLYPHS);
+  const quest = {
+    chapter, game: randomBytes(4).toString('hex'),
+    pos: chapter
+      ? { terang: { ...QUEST.apart.terang, zone: 'start' }, gema: { ...QUEST.apart.gema, zone: 'top' } }
+      : { terang: { ...QUEST.spawn.terang, zone: 'start' }, gema: { ...QUEST.spawn.gema, zone: 'start' } },
+    signs: chapter ? [] : [first, pick(GLYPHS.filter((g) => g !== first))], bell: randomInt(QUEST.bells.length),
+    turns: [0, 0, 0], won: null, // putaran tiap roda; susunan terakhir yang benar
+    glyph: null, raised: false, bridge: false, done: false, ready: { terang: false, gema: false },
+    step: 0, hints: 0, votes: [], stepAt: Date.now(),
+  };
+  if (chapter) setStage(quest, 0);
+  return quest;
+}
+/** Bosan di tengah jalan tidak apa-apa: bab yang ditinggal disimpan di `questShelf`. */
+function switchChapter(room, chapter) {
+  const { saved } = room;
+  const shelf = saved.questShelf ??= {};
+  shelf[saved.quest.chapter] = saved.quest;
+  saved.quest = shelf[chapter] && !shelf[chapter].done ? shelf[chapter] : newQuest(chapter);
+  delete shelf[chapter];
+  Object.assign(saved.quest, { stepAt: Date.now(), votes: [], ready: { terang: false, gema: false } });
+}
+function freeRoles(room) {
+  room.questSlots = { terang: null, gema: null };
+  room.saved.quest.ready = { terang: false, gema: false };
+  callQuest(room, null);
+}
+const roleOf = (room, id) => Object.keys(ROLES).find((role) => room.questSlots[role] === id) ?? null;
+const questPlaying = (room) => Object.values(room.questSlots).every(Boolean);
+
+/** Jembatan cahaya menyala selama Si Terang di tempatnya dengan simbol yang tepat, dan tidak padam selama diinjak. */
+function questLight(quest) {
+  const stand = standOf(quest.pos.terang);
+  const lit = quest.signs.map((sign, i) => stand === i && quest.glyph === sign && (!i || quest.raised));
+  return { lit, solid: lit.map((on, i) => on || quest.pos.gema.zone === `light${i}`) };
+}
+const questState = (quest) => ({ ...quest, ...questLight(quest) });
+/** Rahasia bab 2 dan 3: yang memutar tahu tujuannya, yang melihat tahu keadaannya. */
+function stageView(quest, role) {
+  const { chapter, stage, turns, won } = quest;
+  if (!chapter) return { turns: [] };
+  const spot = spotOf(quest);
+  const view = { stage, spot, turns, won };
+  if (!role || stage >= STAGES) return view;
+  const turner = role === turnerOf(stage);
+  if (chapter === 1) return turner ? { ...view, target: quest.target } : { ...view, faces: quest.wheels.map((g, i) => (i === spot ? g : null)) };
+  if (stage === 1) return role === 'terang' ? { ...view, swing: quest.swing } : { ...view, shadow: quest.shadow };
+  return turner ? { ...view, crystal: quest.crystal } : { ...view, mirrors: spot === 0 ? quest.mirrors : null };
+}
+/** Tiap peran hanya menerima rahasianya sendiri. */
+function questView(room, id) {
+  const { quest } = room.saved;
+  const role = roleOf(room, id);
+  const slots = Object.fromEntries(Object.entries(room.questSlots).map(([r, pid]) => [r, pid && { id: pid, name: room.players.get(pid)?.name ?? '' }]));
+  const { chapter, game, pos, glyph, raised, bridge, done, ready, step, hints, votes, stepAt } = quest;
+  return {
+    chapter, finished: room.saved.questDone ?? [],
+    game, pos, glyph, raised, bridge, done, ready, step, role, slots, ...questLight(quest), ...stageView(quest, role),
+    playing: questPlaying(room),
+    signs: role === 'gema' && !chapter ? quest.signs.map((s, i) => (step === [0, 2][i] ? s : null)) : null,
+    bell: role === 'terang' && !chapter && step === 1 ? quest.bell : null,
+    hint: hints ? HINTS[chapter][step] : null, voted: votes.includes(role), asked: votes.length > 0,
+    stepFor: Date.now() - stepAt, hintAfter: HINT_MS,
+  };
+}
+function sendQuest(room) {
+  for (const id of room.questOpen) io.to(id).emit('quest', questView(room, id));
+}
+/** Ajakan untuk yang belum membuka petualangan; null = sudah tidak ada yang menunggu. */
+function callQuest(room, name) {
+  for (const p of room.players.values()) if (!room.questOpen.has(p.id)) io.to(p.id).emit('quest_call', name);
+}
+function closeQuest(room, id) {
+  if (!room.questOpen.delete(id)) return;
+  const role = roleOf(room, id);
+  if (role) {
+    room.questSlots[role] = null;
+    room.saved.quest.ready = { terang: false, gema: false };
+    if (!Object.values(room.questSlots).some(Boolean)) callQuest(room, null);
+  }
+  sendQuest(room);
+}
+/** Dipanggil setelah sesuatu berubah: hitung langkahnya, lalu kabari keduanya. */
+function advanceQuest(room) {
+  const { quest } = room.saved;
+  const { pos, ready } = quest;
+  for (const role of Object.keys(ROLES)) if (ready[role] && !inReach(pos[role], QUEST.winches[role])) ready[role] = false;
+  if (ready.terang && ready.gema) quest.bridge = true;
+  if (quest.chapter === 1 && quest.stage < STAGES && quest.wheels.every((g, i) => g === quest.target[i])) {
+    quest.won = { stage: quest.stage, wheels: quest.wheels };
+    setStage(quest, quest.stage + 1);
+  } else if (isMirrors(quest) && spotOf(quest) === 0 && traceBeam(quest.mirrors, quest.stage).exit === quest.crystal) {
+    quest.won = { stage: quest.stage, mirrors: quest.mirrors, crystal: quest.crystal };
+    setStage(quest, quest.stage + 1);
+  }
+  const plates = [onPlate(pos.terang), onPlate(pos.gema)];
+  if (quest.bridge && plates.every((p) => p >= 0) && plates[0] !== plates[1]) {
+    quest.done = true;
+    room.saved.questDone = [...new Set([...(room.saved.questDone ?? []), quest.chapter])];
+  }
+  const step = quest.chapter ? quest.stage + (quest.done ? 1 : 0) : quest.done ? 5 : quest.bridge ? 4 : quest.raised ? (pos.gema.zone === 'top' ? 3 : 2) : pos.gema.zone === 'island' ? 1 : 0;
+  if (step > quest.step) Object.assign(quest, { step, hints: 0, votes: [], stepAt: Date.now() }); // tidak mundur walau Si Gema berbalik
+  save(room);
+  sendQuest(room);
 }
 
 /* ---------- Puzzle bersama di meja tengah ---------- */
@@ -672,6 +833,8 @@ io.on('connection', (socket) => {
         code, players: new Map(), saved: openSaved(code), history: [], nextMessageId: Date.now(),
         cat: { combo: 0, at: 0, spot: 0, path: null, duration: 0, arrivesAt: 0, handle: null },
         music: null, game: null, invite: null, vote: null, spared: new Map(),
+        questSlots: { terang: null, gema: null }, // id pemain tiap peran
+        questOpen: new Set(), // yang sedang membuka petualangan
         holds: new Map(), // nomor keping puzzle -> id pemegangnya
       };
       rooms.set(code, room);
@@ -1067,6 +1230,136 @@ io.on('connection', (socket) => {
     const brick = cleanBrick(data);
     const z = Number.isInteger(data.z) && data.z >= 0 && data.z < BRICKS.layers;
     toPartner(room, player, 'bricks_hover', brick && z ? { ...brick, z: data.z } : null);
+  });
+
+  /* Petualangan: siapa pun bisa membuka, tapi hanya dua yang memegang peran */
+
+  onPlayer('quest_open', [2, 6], (_data, player, room) => {
+    if (player.channel === 'meeting') return fail('in_meeting', 'Kembali dulu ke ruang Utama.');
+    room.saved.quest ??= newQuest();
+    room.saved.quest.chapter ??= 0; // tersimpan sebelum ada bab lain
+    room.questOpen.add(player.id);
+    return { ok: true, quest: questView(room, player.id) };
+  });
+
+  onPlayer('quest_close', [2, 10], (_data, player, room) => closeQuest(room, player.id));
+
+  onPlayer('quest_role', [2, 6], (data, player, room) => {
+    if (!room.questOpen.has(player.id) || !has(ROLES, data.role)) return fail('invalid', 'Peran itu tidak ada.');
+    const { questSlots } = room;
+    if (questSlots[data.role] && questSlots[data.role] !== player.id) return fail('taken', 'Peran itu sudah diambil.');
+    const before = roleOf(room, player.id);
+    if (before === data.role) return;
+    if (before) questSlots[before] = null;
+    questSlots[data.role] = player.id;
+    if (questPlaying(room)) room.saved.quest.stepAt = Date.now(); // waktu menunggu teman tidak dihitung
+    callQuest(room, questPlaying(room) ? null : player.name);
+    sendQuest(room);
+  });
+
+  onPlayer('quest_chapter', [2, 6], (data, player, room) => {
+    if (!room.questOpen.has(player.id) || !Number.isInteger(data.chapter) || !CHAPTERS[data.chapter]) return fail('invalid', 'Bab itu tidak ada.');
+    const { quest } = room.saved;
+    if (quest.chapter === data.chapter) return; // keburu dipilih temannya
+    const taken = Object.values(room.questSlots).some(Boolean);
+    if (taken && !roleOf(room, player.id)) return fail('not_yours', 'Yang sudah mengambil peran yang memilih babnya.');
+    if (questPlaying(room) && !quest.done) return fail('playing', 'Tekan Pilih bab dulu.');
+    switchChapter(room, data.chapter);
+    save(room);
+    sendQuest(room);
+  });
+
+  /** Handler untuk yang memegang peran, selama keduanya ada. */
+  function onQuest(event, limit, handler) {
+    onPlayer(event, limit, (data, player, room) => {
+      const role = roleOf(room, player.id);
+      if (!role || !questPlaying(room)) return fail('not_playing', 'Tunggu temanmu dulu.');
+      return handler(data, role, room, room.saved.quest);
+    });
+  }
+
+  onQuest('quest_move', [30, 60], (data, role, room, quest) => {
+    const me = quest.pos[role];
+    const point = { x: data.x, y: data.y };
+    const zone = Number.isFinite(point.x) && Number.isFinite(point.y) ? stepZone(questState(quest), role, me.zone, point) : null;
+    if (!zone) return { ...fail('blocked', 'Belum ada jalan ke sana.'), pos: me };
+    const before = JSON.stringify([questLight(quest), quest.ready, onPlate(me), me.zone, spotOf(quest)]);
+    Object.assign(me, point, { zone });
+    const other = room.questSlots[role === 'terang' ? 'gema' : 'terang'];
+    io.to(other).emit('quest_move', me);
+    if (JSON.stringify([questLight(quest), quest.ready, onPlate(me), zone, spotOf(quest)]) !== before || (quest.ready[role] && !inReach(me, QUEST.winches[role]))) advanceQuest(room);
+  });
+
+  onQuest('quest_glyph', [4, 10], (data, role, room, quest) => {
+    if (role !== 'terang' || quest.chapter || !GLYPHS.includes(data.glyph)) return fail('invalid', 'Simbol itu tidak ada.');
+    quest.glyph = data.glyph;
+    advanceQuest(room);
+  });
+
+  onQuest('quest_act', [3, 8], (data, role, room, quest) => {
+    const me = quest.pos[role];
+    const { chapter, stage } = quest;
+    if (chapter) {
+      const { i } = data;
+      const turner = role === turnerOf(stage);
+      if (stage >= STAGES || !Number.isInteger(i)) return fail('invalid', 'Tidak terjadi apa-apa.');
+      if (data.what === 'crank' && chapter === 1 && turner && QUEST.wheels[i]) {
+        if (!inReach(me, postsOf(role)[i])) return fail('too_far', 'Dekati engkolnya dulu.');
+        for (const j of quest.link ? [i, i + quest.link] : [i]) {
+          if (!QUEST.wheels[j]) continue;
+          quest.wheels[j] = (quest.wheels[j] + 1) % GLYPHS.length;
+          quest.turns[j] += 1;
+        }
+      } else if (data.what === 'mirror' && isMirrors(quest) && turner && MIRRORS[i]) {
+        quest.mirrors[i] = 1 - quest.mirrors[i];
+      } else if (data.what === 'dial' && chapter === 2 && stage === 1 && role === 'terang' && QUEST.dials[i]) {
+        if (!inReach(me, QUEST.dials[i])) return fail('too_far', 'Dekati engkolnya dulu.');
+        quest.swing[i] = (quest.swing[i] + 1) % 3;
+      } else if (data.what === 'gong' && chapter === 2 && stage === 1 && role === 'gema') {
+        if (!inReach(me, QUEST.gong)) return fail('too_far', 'Dekati gongnya dulu.');
+        const good = quest.swing.every((v, k) => v === quest.shadow[k]);
+        for (const id of room.questOpen) io.to(id).emit('quest_bell', { i: 0, good });
+        if (!good) return;
+        quest.won = { stage, swing: quest.swing };
+        setStage(quest, stage + 1);
+      } else return fail('invalid', 'Tidak terjadi apa-apa.');
+      advanceQuest(room);
+      return;
+    }
+    if (data.what === 'bell') {
+      const bell = Number.isInteger(data.i) ? QUEST.bells[data.i] : null;
+      if (role !== 'gema' || !bell || quest.raised) return fail('invalid', 'Lonceng itu diam saja.');
+      if (me.zone !== 'island' || !inReach(me, bell)) return fail('too_far', 'Dekati loncengnya dulu.');
+      const good = data.i === quest.bell;
+      if (good) quest.raised = true;
+      for (const id of room.questOpen) io.to(id).emit('quest_bell', { i: data.i, good });
+      if (good) advanceQuest(room);
+    } else if (data.what === 'winch') {
+      if (quest.bridge) return;
+      if (!inReach(me, QUEST.winches[role])) return fail('too_far', 'Dekati tuasnya dulu.');
+      quest.ready[role] = !quest.ready[role];
+      advanceQuest(room);
+    } else return fail('invalid', 'Tidak terjadi apa-apa.');
+  });
+
+  onQuest('quest_hint', [1, 4], (_data, role, room, quest) => {
+    if (quest.done || quest.hints || Date.now() - quest.stepAt < HINT_MS) return fail('too_early', 'Belum perlu petunjuk. Coba ngobrol dulu.');
+    if (!quest.votes.includes(role)) quest.votes.push(role);
+    if (quest.votes.length === 2) quest.hints = 1;
+    save(room);
+    sendQuest(room);
+  });
+
+  onQuest('quest_new', [0.5, 3], (_data, _role, room) => {
+    room.saved.quest = newQuest(room.saved.quest.chapter);
+    freeRoles(room); // pilih peran lagi, siapa tahu mau bertukar
+    save(room);
+    sendQuest(room);
+  });
+
+  onQuest('quest_lobby', [1, 4], (_data, _role, room) => {
+    freeRoles(room);
+    sendQuest(room);
   });
 
   onPlayer('game_invite', [1, 3], (_data, player, room) => {
