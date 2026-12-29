@@ -50,7 +50,8 @@ Yang perlu diketahui:
 | Puzzle bersama | Duduk di meja tengah, tekan Puzzle, pilih gambar (atau tambahkan gambar sendiri) dan jumlah keping; teman ikut dari kursi seberang | Sama |
 | Rakit balok bersama | Duduk di meja tengah, tekan Rakit balok, pilih tokoh atau rakit bebas; pilih balok lalu ketuk tempatnya | Sama |
 | Petualangan berdua | Klik jam dinding, pilih satu dari lima bab, lalu masing-masing pilih satu peran | Sama |
-| Main dengan stick (Xbox, PlayStation, dan sejenisnya) | Analog kiri atau D-pad untuk jalan, tombol bawah (A / ✕) untuk memakai benda yang menyala, tombol Menu / Options untuk memilih tombol di layar | Sama, kalau stick-nya tersambung ke HP |
+| Seri 3D "Rumah Pukul 11.11" | Klik jam dinding, lalu Rumah Pukul 11.11 | Sama |
+| Main dengan stick (Xbox, PlayStation, dan sejenisnya) | Analog kiri atau D-pad untuk jalan, tombol bawah (A / ✕) untuk memakai benda yang menyala. Saat duduk, arah memilih permainan dan tombol kanan (B / ○) untuk berdiri; saat membawa barang, D-pad memilih tombolnya. Tombol Menu / Options untuk memilih tombol di layar | Sama, kalau stick-nya tersambung ke HP |
 | Keyboard di petualangan | WASD / panah untuk jalan, `E` pakai benda, `Spasi` dan `Q` tindakan, `1`-`4` simbol atau gaya dansa | - |
 | Ganti gaya rambut | Tombol Gaya | Ikon gunting |
 | Pindah ruangan | Tombol Meeting / Utama di kiri atas; Meeting langsung memakai voice | Sama |
@@ -58,6 +59,23 @@ Yang perlu diketahui:
 | Share layar | Tombol Share layar di ruang meeting | Android: Bagikan foto, karena browsernya belum bisa share layar |
 
 Klik kucing: avatar berjalan mendekat, lalu mengelusnya. Elus 5 kali beruntun (boleh bergantian) supaya ia berguling. Efek suara (dengkur dan gitar) bisa dimatikan lewat tombol suara. Tombol `?` menunjukkan semua benda yang bisa diklik.
+
+## Rumah Pukul 11.11 (seri 3D untuk berdua)
+
+Lima episode bersambung: Bengkel Jam, Rumah Kaca, Perpustakaan Surat, Loteng, dan Menara Jam. Tiap pemain memakai perangkat dan kameranya sendiri, dan melihat hal yang berbeda: Si Terang melihat kenangan Nala, Si Gema melihat kenangan Bayu. Teka-tekinya baru bisa dipecahkan setelah keduanya saling bercerita.
+
+| Aksi | Keyboard & mouse | Stick | HP | Remote TV |
+| --- | --- | --- | --- | --- |
+| Jalan | WASD / panah, atau klik lantai | Analog kiri | Jempol kiri | Panah |
+| Kamera | Seret mouse, atau `Q` / `R` | Analog kanan, LB / RB | Jempol kanan | Mengikuti sendiri |
+| Pakai benda | `E` / Enter, atau klik bendanya | A / ✕ | Pakai | OK |
+| Mundur dari mesin | Esc | B / ○ | Mundur | Pilih Mundur |
+| Menunjuk sesuatu ke teman | `F` | X / □ | Tunjuk | - |
+| Peta, tas, dan jurnal | `M` | Menu | Tombol tiga titik | OK di tempat kosong |
+
+- Progres tersimpan per ruangan. Kalau salah satu keluar atau sinyalnya putus, permainan menunggu lalu lanjut dari titik yang sama.
+- Petunjuk terbuka bertahap setelah beberapa menit di teka-teki yang sama (`HINT_SECONDS`). Kalau semua petunjuk sudah keluar, teka-tekinya bisa dilewati asal berdua setuju.
+- Butuh browser dengan WebGL2. Di perangkat lemah gambarnya otomatis lebih ringan; bisa diganti di menu.
 
 ## Struktur
 
@@ -77,6 +95,12 @@ public/quest-box.js    Bab 4 "Kotak Musik" (gambar)
 public/box-data.js     Aturan bab 4 (dipakai server & klien)
 public/quest-yarn.js   Bab 5 "Dunia Benang" (gambar)
 public/yarn-data.js    Aturan bab 5 (dipakai server & klien)
+saga-server.js         Seri 3D: peran, progres, dan pengecekan tindakan
+public/saga/ep1-5.js   Isi tiap episode: ruangan, teka-teki, cerita
+public/saga/engine.js  Aturan dunia 3D (dipakai server & klien)
+public/saga/kinds.js   Jenis-jenis teka-teki (dipakai server & klien)
+public/saga/view.js    Gambar 3D (Three.js); model di mold, props, build, boards
+public/saga/ui.js      Kendali, tulisan di layar, menu
 public/rtc.js          Sambungan WebRTC antar browser
 public/voice.js        Voice chat
 public/denoise.js      Peredam bising RNNoise

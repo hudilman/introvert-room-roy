@@ -46,6 +46,7 @@ let vote = null; // voting yang sedang berjalan
 let voteTick = 0;
 let lastMessage = 0;
 let dimIndex = 0;
+let sagaCalled = false; // ada teman yang menunggu di petualangan 3D
 let questCalled = false; // ada teman yang menunggu di balik jam
 
 // Gerak pemain lokal
@@ -93,6 +94,7 @@ function toast(text, ms = 2600) {
   if ($('puzzleDialog').open) puzzleNote(text, ms); // toast tertutup dialog
   if ($('bricksDialog').open) bricksNote(text, ms);
   if ($('questDialog').open) questNote(text, ms);
+  if ($('sagaDialog').open) saga?.say(text, ms);
   $('toast').textContent = text;
   $('toast').classList.add('show');
   clearTimeout(toastTimer);
@@ -341,6 +343,7 @@ function join(profile) {
     if (voice.active) announceVoice(); // tersambung lagi setelah sinyal putus
     for (const m of res.history) logMessage(m);
     if (firstTime) setUnread(0);
+    else saga?.resume();
   });
 }
 
@@ -436,7 +439,7 @@ function applyState(state, silent = false) {
       if (isMe) stopMoving();
       if (isMe && data.seat && !store.get('localStorage', 'ir-stand')) {
         store.set('localStorage', 'ir-stand', '1');
-        toast(`${TOUCH ? 'Tap' : 'Klik'} lantai untuk berdiri lagi.`);
+        toast(device === 'pad' ? `Tekan ${pad.names.b} untuk berdiri lagi.` : `${TOUCH ? 'Tap' : 'Klik'} lantai untuk berdiri lagi.`);
       }
     }
   }
@@ -576,6 +579,7 @@ socket.on('disconnect', (reason) => {
     return;
   }
   $('offline').hidden = false;
+  saga?.lost(); // dunianya tetap di layar; saga.resume() melanjutkannya
   $('questDialog').close(); // masuk lagi lewat jam; progresnya tersimpan
   setInvite(null);
   setGame(null); // server juga mengakhirinya
@@ -768,7 +772,7 @@ function renderVoice() {
   $('voiceMute').disabled = voiceStarting;
   $('voiceMute').setAttribute('aria-pressed', voice.muted && !voice.listening);
   label('voiceLeave', 'hangup', 'Keluar voice');
-  for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice']) {
+  for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice', 'sagaVoice']) {
     if (!voice.active) label(id, 'mic', 'Voice', 'Gabung voice chat');
     else label(id, voice.listening || voice.muted ? 'micOff' : 'mic', voice.listening ? 'Bicara' : voice.muted ? 'Mikrofon mati' : 'Mikrofon nyala');
     $(id).disabled = voiceStarting;
@@ -924,7 +928,7 @@ $('voiceMute').addEventListener('click', () => {
   renderVoice();
   announceVoice();
 });
-for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice']) $(id).addEventListener('click', () => (voice.active ? $('voiceMute').click() : enterVoice('santai')));
+for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice', 'sagaVoice']) $(id).addEventListener('click', () => (voice.active ? $('voiceMute').click() : enterVoice('santai')));
 $('voiceLeave').addEventListener('click', leaveVoice);
 if (matchMedia('(max-width: 700px), (max-height: 480px)').matches) $('voiceList').open = false; // di HP dilipat dulu
 renderVoice();
@@ -1149,6 +1153,7 @@ const isTyping = (el) => el.matches?.('input, textarea, select') || document.que
 
 window.addEventListener('keydown', (e) => {
   if (questKey(e)) return;
+  if (saga?.isOpen && !e.target.matches?.('input, textarea') && saga.key(e)) return setDevice('keys');
   if (e.code === 'Escape' && e.target === $('chatInput')) e.target.blur(); // kembali ke WASD
   if (!session || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('meeting').hidden && e.code !== 'Enter') return; // ruangannya sedang tidak terlihat
@@ -1163,8 +1168,8 @@ window.addEventListener('keydown', (e) => {
     $('chatInput').focus();
   }
 });
-window.addEventListener('keyup', (e) => { keys.delete(keyDir(e)); questKeys.delete(keyDir(e)); });
-window.addEventListener('blur', () => { keys.clear(); questKeys.clear(); });
+window.addEventListener('keyup', (e) => { saga?.keyUp(e); keys.delete(keyDir(e)); questKeys.delete(keyDir(e)); });
+window.addEventListener('blur', () => { saga?.clear(); keys.clear(); questKeys.clear(); });
 document.addEventListener('focusin', (e) => isTyping(e.target) && keys.clear());
 
 /* ---------- Klik / tap di ruangan ---------- */
@@ -2435,6 +2440,7 @@ socket.on('gifts', (list) => {
   if (!session) return;
   setGifts(list);
   if (list.at(-1) === 'music') toast('Hadiah baru: kotak musik Burung Kukuk ada di meja dapur!', 6000);
+  else if (list.at(-1) === 'clock') toast('Hadiah baru: lukisan menara Nala dan Bayu tergantung di ruang tamu!', 6000);
   else toast('Hadiah baru: kucing kalian sekarang memakai pita benang!', 6000);
 });
 socket.on('music_box', (name) => {
@@ -2451,13 +2457,51 @@ socket.on('quest_bell', ({ i, good }) => {
   questSound('bad');
   questNote(quest.state.chapter ? 'Belum sama. Bandingkan lagi tempo dan lebarnya.' : 'Nadanya sumbang! Mesin jamnya cuma bersin. Coba lonceng lain.');
 });
-$('questBtn').addEventListener('click', openQuest);
+$('questBtn').addEventListener('click', () => (sagaCalled ? openSaga() : openQuest()));
 socket.on('quest_call', (name) => {
   if (!session) return;
   questCalled = Boolean(name);
+  if (name) sagaCalled = false;
   updateDock();
   if (!name) return;
   toast(`${name} menunggu di balik jam dinding. Tekan Ikut ke balik jam.`, 6000);
+  if ($('pingBtn').getAttribute('aria-pressed') === 'true') ping();
+});
+
+/* ---------- Petualangan 3D "Rumah Pukul 11.11" ---------- */
+
+let saga = null; // dimuat saat pertama kali dibuka
+async function openSaga() {
+  try {
+    saga ??= (await import('./saga/ui.js')).createSaga({
+      dialog: $('sagaDialog'), socket, send, openDialog, store, browse: browseButtons,
+      lookOf: (id) => players.get(id), myId: () => session?.id,
+      padNames: () => pad.names, device: () => device, isTouch: () => TOUCH,
+      sound(kind, i = 0) {
+        if (kind === 'note') boxSound('key', i % 7);
+        else if (kind === 'detik') boxSound('step', 4 + Math.floor(Math.random() * 3), true);
+        else if (kind === 'soft') boxSound('step', 0);
+        else questSound(kind);
+        if (device === 'pad' && ['good', 'bad'].includes(kind)) pad.rumble(kind === 'good' ? 0.35 : 0.6, 160);
+      },
+    });
+  } catch (err) {
+    console.error('Petualangan 3D gagal dimuat:', err);
+    return toast('Petualangan 3D belum bisa dimuat. Periksa koneksimu, lalu coba lagi.');
+  }
+  if (!session) return undefined;
+  $('questDialog').close();
+  sagaCalled = questCalled = false;
+  updateDock();
+  return saga.open();
+}
+$('questSaga').addEventListener('click', openSaga);
+socket.on('saga_call', (name) => {
+  if (!session) return;
+  sagaCalled = questCalled = Boolean(name);
+  updateDock();
+  if (!name) return;
+  toast(`${name} menunggu di Rumah Pukul 11.11. Tekan Ikut ke balik jam.`, 6000);
   if ($('pingBtn').getAttribute('aria-pressed') === 'true') ping();
 });
 
@@ -2472,6 +2516,7 @@ let device = HAS_KEYS ? 'keys' : null; // yang terakhir dipakai; menentukan nama
 let padSpot = null; // benda yang ditunjuk stick di ruangan
 let padPick = 0;
 let padMenu = false; // tombol Menu: memilih tombol di layar, bukan berjalan
+let padChoice = false; // berdiri sambil membawa barang: D-pad sedang memilih tombol di dock
 let padPlace = ''; // tempat stick bekerja sekarang, dan sejak kapan
 let padSince = 0;
 let padFocus = null; // letak tombol terakhir yang dipilih, supaya tidak hilang saat daftarnya digambar ulang
@@ -2486,6 +2531,7 @@ function setDevice(next) {
     padSpot = null;
   }
   renderQuest();
+  saga?.refresh();
 }
 document.addEventListener('pointerdown', () => setDevice(HAS_KEYS ? 'keys' : null));
 
@@ -2569,7 +2615,7 @@ function browseButtons(root, way) {
   const list = padButtons(root);
   const at = document.activeElement;
   if (!list.includes(at) || (!padFocus && at.closest('header'))) { // baru dibuka: jangan mulai dari tombol Voice atau tutup
-    const held = root === document.body && list.find((b) => b.closest('#invite, #vote, #held'));
+    const held = (root === document.body || root === $('dock')) && list.find((b) => b.closest('#invite, #vote, #held'));
     const first = held || list.find((b) => b.matches('.primary')) || list.find((b) => !b.closest('header')) || list[0];
     const far = (b) => Math.hypot(middle(b).x - padFocus.x, middle(b).y - padFocus.y);
     focusPad(padFocus ? list.reduce((a, b) => (far(b) < far(a) ? b : a), list[0]) : first);
@@ -2590,6 +2636,21 @@ function browseButtons(root, way) {
   focusPad(next?.el);
 }
 
+/** Ada pilihan di atas kolom chat: permainan di meja, barang yang dibawa, atau ajakan. */
+const dockChoices = () => ['invite', 'vote', 'held'].some((id) => !$(id).hidden && padButtons($(id)).length);
+
+function showPadHint(keys) {
+  const text = JSON.stringify(keys);
+  if ($('padHint').dataset.keys === text) return;
+  $('padHint').dataset.keys = text;
+  $('padHint').hidden = !keys;
+  $('padHint').replaceChildren(...(keys ?? []).flatMap(([key, label]) => {
+    const badge = document.createElement('kbd');
+    badge.textContent = key;
+    return [badge, label];
+  }));
+}
+
 function readPad(now) {
   const g = session ? pad.read(now) : null;
   Object.assign(padMove, { x: 0, y: 0 });
@@ -2598,27 +2659,38 @@ function readPad(now) {
   if (!g || device !== 'pad') {
     padSpot = null;
     padPlace = '';
+    padChoice = false;
+    showPadHint(null);
     steerQuest();
+    saga?.quiet();
     return;
   }
-  const { move, pressed, nudge } = g;
+  const { move, look, pressed, nudge, cross } = g;
   const dialog = topDialog();
   const playing = inQuest(dialog);
-  const base = playing ? 'quest' : dialog ? dialog.id : $('meeting').hidden ? 'room' : 'meeting';
+  const inSaga = Boolean(saga?.isOpen) && dialog === $('sagaDialog');
+  const base = inSaga && saga.inPlay ? 'saga' : playing ? 'quest' : dialog ? dialog.id : $('meeting').hidden ? 'room' : 'meeting';
   if (padPlace.split('+')[0] !== base) padMenu = false;
   if (pressed.menu && (playing || base === 'room')) padMenu = !padMenu;
-  const place = padMenu ? `${base}+menu` : base;
+  const choices = base === 'room' && !padMenu && dockChoices();
+  const seated = Boolean(me()?.seat);
+  // Duduk dan ada pilihan: arah memindahkan pilihan, bukan membuat berdiri
+  const place = padMenu ? `${base}+menu` : choices && seated ? 'room+seat' : base;
+  showPadHint(!choices ? null : seated ? [[pad.names.a, 'pilih'], [pad.names.b, 'berdiri']] : [['D-pad', 'pilih'], [pad.names.a, padChoice ? 'tekan' : 'pakai benda']]);
   if (place !== padPlace) {
     // Dari bermain langsung ke layar tamat: tekanan yang terlanjur jangan memilih tombol
     padSince = now + (padPlace === 'quest' && !padMenu ? 900 : 0);
     padPlace = place;
     padPick = 0;
+    padChoice = false;
     padFocus = null;
     if (place === 'quest' || place === 'room') document.activeElement?.blur();
     else if (place === 'quest+menu') focusPad(padButtons($('questTools'))[0]);
   }
   padSpot = null;
-  if (place === 'quest') {
+  if (saga && place !== 'saga') saga.quiet();
+  if (place === 'saga') saga.pad({ move, look, pressed: now - padSince > 250 ? pressed : {}, nudge });
+  else if (place === 'quest') {
     questStick = move;
     if (nudge) quest.nudge(nudge);
     if (quest.moves.length > 2) ['a', 'b', 'x', 'y'].forEach((name, i) => { if (pressed[name]) questMove(i); });
@@ -2632,10 +2704,21 @@ function readPad(now) {
       pickGlyph(GLYPHS[(i + (pressed.lb ? (i < 0 ? 4 : 3) : 1)) % 4]);
     }
   } else if (place === 'room') {
-    Object.assign(padMove, move);
     const p = me();
-    if (p?.seat) {
-      if (pressed.a) padMenu = true; // permainan di meja dan tombol barang ada di bawah layar
+    const walking = !cross && Math.hypot(move.x, move.y) > 0;
+    if (padChoice && (!choices || walking || pressed.b)) {
+      padChoice = false;
+      padFocus = null;
+      document.activeElement?.blur();
+    }
+    if (choices && cross) {
+      padChoice = true;
+      if (nudge) browseButtons($('dock'), nudge);
+    } else Object.assign(padMove, move);
+    if (padChoice) {
+      if (pressed.a && $('dock').contains(document.activeElement)) document.activeElement.click();
+    } else if (p?.seat) {
+      if (pressed.a) padMenu = true;
       if (pressed.b || pressed.x) standUp();
     } else if (p) {
       const near = spotsNear(p);
@@ -2646,7 +2729,16 @@ function readPad(now) {
       if (pressed.a && padSpot) useSpot(padSpot);
       if (pressed.x) goNearestSeat();
     }
+  } else if (place === 'room+seat') {
+    const open = document.querySelector('.dock .menu:not([hidden])');
+    if (pressed.b && open) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    else if (pressed.b || pressed.x) standUp();
+    else if (nudge || !isTyping(document.activeElement)) { // yang sedang mengetik jangan direbut fokusnya
+      browseButtons($('dock'), nudge);
+      if (pressed.a && now - padSince > 250) document.activeElement?.click();
+    }
   } else {
+    if (inSaga && (pressed.b || pressed.menu)) return saga.back();
     if (pressed.b) {
       if (padMenu) {
         padMenu = false;
@@ -2654,7 +2746,7 @@ function readPad(now) {
       } else dialog?.close();
       return;
     }
-    browseButtons(dialog ?? document.body, nudge);
+    browseButtons(inSaga ? saga.root() : dialog ?? document.body, nudge);
     if (pressed.a && now - padSince > 250) document.activeElement?.click();
   }
   steerQuest();
@@ -2932,6 +3024,7 @@ function frame(now) {
   let focus = { x: W / 2, y: H };
   if (self) focus = self.seat ? { x: SEATS[self.seat].kind === 'chair' ? W / 2 : self.x, y: self.y, seated: true } : { x: self.x, y: self.y };
 
+  if (saga?.covers) return; // ruang tamunya sedang tertutup dunia 3D
   const sky = outside();
   setRainLevel(sky.rain);
   scene.render({

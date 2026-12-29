@@ -37,6 +37,15 @@ export function createPad() {
     const k = Math.min(1, (size - DEAD) / (0.9 - DEAD)) / size; // mulai pelan dari tepi zona diam
     return { x: x * k, y: y * k };
   }
+  /** Analog kanan, untuk memutar kamera. */
+  function second(g) {
+    const [x = 0, y = 0] = g.axes.slice(2, 4);
+    const size = Math.hypot(x, y);
+    if (size < DEAD) settled.add(`${g.index}r`);
+    if (size < DEAD || !settled.has(`${g.index}r`)) return { x: 0, y: 0 };
+    const k = Math.min(1, (size - DEAD) / (0.9 - DEAD)) / size;
+    return { x: x * k, y: y * k };
+  }
   const busy = (g) => {
     const { x, y } = vector(g);
     return g.buttons.some((b) => b.pressed) || Math.hypot(x, y) > 0.3;
@@ -73,7 +82,9 @@ export function createPad() {
         nextAt = now + (way !== heading ? REPEAT[0] : REPEAT[1]);
       }
       heading = way;
-      return { move, pressed, nudge, busy: Boolean(way || holding.size) };
+      const cross = arrows(g);
+      const look = second(g);
+      return { move, look, pressed, nudge, cross: Boolean(cross.x || cross.y), busy: Boolean(way || holding.size || look.x || look.y) };
     },
     get names() {
       const [a, b, x, y, lb, rb, menu] = NAMES[brandOf(current?.id ?? '')];

@@ -14,6 +14,7 @@
   <title>Introvert Room</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a1d30'/%3E%3Cpath d='M11 6h10l5 11H6z' fill='%23ffc877'/%3E%3Cpath d='M16 17v8M11 26h10' stroke='%23fff3df' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="saga/saga.css">
 </head>
 <body>
   <div id="app">
@@ -147,6 +148,7 @@
           <button id="gameBtn" class="pill" hidden>Tic-tac-toe</button>
           <button id="puzzleBtn" class="pill" hidden>Puzzle</button>
           <button id="bricksBtn" class="pill" hidden>Rakit balok</button>
+          <p id="padHint" hidden></p>
         </div>
         <div id="emotes" class="menu" role="group" aria-label="Pilih emote" hidden></div>
         <div id="replyBar" hidden>
@@ -300,6 +302,63 @@
     </div>
   </dialog>
 
+  <dialog id="sagaDialog" aria-label="Rumah Pukul 11.11">
+    <header>
+      <h2 data-s="title">Rumah Pukul 11.11</h2>
+      <button id="sagaVoice" class="pill"></button>
+      <button class="icon plain" data-s="open" data-icon="more" aria-label="Menu, peta, dan jurnal"></button>
+      <button class="icon plain" data-close data-icon="close" aria-label="Keluar dari rumah"></button>
+    </header>
+    <div data-s="lobby">
+      <p>Jam dinding berdetak sekali, lalu kalian berdiri di rumah tempat waktu berhenti. Nala dan Bayu pernah tinggal di sini, dan rumah ini memperlihatkan hal yang berbeda ke tiap orang.</p>
+      <p class="hint">Untuk dua orang. Progres tersimpan sendiri, jadi boleh berhenti kapan saja. Siapkan kertas untuk mencatat.</p>
+      <div class="s-roles" data-s="roles" role="group" aria-label="Pilih peran"></div>
+      <div class="s-episodes" data-s="episodes" role="group" aria-label="Pilih episode"></div>
+      <button class="primary" data-s="start" disabled>Mulai</button>
+      <p data-s="status" role="status"></p>
+    </div>
+    <div class="s-stage" data-s="stage" hidden>
+      <div class="s-card" data-s="card"><b data-s="room"></b><p data-s="goal"></p><small data-s="mate"></small><ul data-s="hints"></ul><button class="soft" data-s="hint" hidden></button></div>
+      <div class="s-note" data-s="note" role="status" hidden></div>
+      <div class="s-banner" data-s="banner" role="status"></div>
+      <div class="s-sub" data-s="sub" role="status" hidden></div>
+      <button class="s-prompt" data-s="prompt" hidden><kbd data-s="promptKey"></kbd><span data-s="promptText"></span></button>
+      <div class="s-foot"><span data-s="help"></span><span data-s="bag"></span></div>
+      <div class="s-stick" data-s="stick" hidden><i></i></div>
+      <button class="s-use" data-s="use" hidden>Pakai</button>
+      <button class="s-ping" data-s="ping" hidden>Tunjuk</button>
+      <button class="s-back" data-s="back" hidden>Mundur</button>
+      <div class="s-panel s-paper" data-s="paper" hidden></div>
+      <div class="s-panel" data-s="menu" hidden>
+        <h3 data-s="mapTitle"></h3>
+        <canvas data-s="map" width="900" height="460" aria-label="Peta ruangan"></canvas>
+        <p class="hint">Garis emas: masih ada teka-teki. Titik hijau: pintu terbuka. Titik putih: kamu.</p>
+        <p data-s="bagList"></p>
+        <div class="s-row">
+          <button class="primary" data-s="resume">Lanjut main</button>
+          <button class="soft" data-s="quality"></button>
+          <button class="soft" data-s="leave">Daftar episode</button>
+          <button class="soft" data-s="again">Ulang episode ini</button>
+        </div>
+        <h3 data-s="journalTitle" style="margin-top: 1em"></h3>
+        <div data-s="journal"></div>
+      </div>
+      <div class="s-panel" data-s="end" hidden>
+        <h3 data-s="endTitle"></h3>
+        <p data-s="endText"></p>
+        <div class="s-row">
+          <button class="primary" data-s="next">Lanjut ke episode berikutnya</button>
+          <button class="soft" data-s="endStay">Lihat-lihat dulu</button>
+          <button class="soft" data-s="endList">Daftar episode</button>
+        </div>
+      </div>
+      <div class="s-panel" data-s="gone" hidden>
+        <h3 data-s="goneTitle">Menunggu temanmu kembali</h3>
+        <p data-s="goneText">Progres kalian tersimpan. Kalau temanmu membuka jamnya lagi dan mengambil perannya, permainan langsung lanjut.</p>
+        <div class="s-row"><button class="soft" data-s="goneList">Daftar episode</button></div>
+      </div>
+    </div>
+  </dialog>
   <dialog id="questDialog" aria-labelledby="questTitle">
     <header>
       <h2 id="questTitle">Di Balik Jam Dinding</h2>
@@ -311,6 +370,7 @@
       <p class="hint">Untuk dua orang. Yang kalian lihat berbeda, jadi ceritakan apa yang ada di layarmu. Tidak ada batas waktu, dan tidak ada yang bisa kalah.</p>
       <div id="questChapters" role="group" aria-label="Pilih bab"></div>
       <div id="questRoles"></div>
+      <button id="questSaga"><b>Rumah Pukul 11.11 (3D)</b><small>Cerita berseri lima episode, berjam-jam, untuk dua orang</small></button>
     </div>
     <div id="questPlay" hidden>
       <canvas id="quest" aria-label="Di dalam jam. Klik lantai untuk berjalan, klik benda untuk memakainya."></canvas>

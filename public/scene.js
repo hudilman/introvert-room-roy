@@ -25,7 +25,7 @@ const SEAT_AREA = { chair: [45, 105, 30], sofa: [44, 88, 14], stool: [30, 44, 12
 const SEAT_LABEL = { chair: 'Duduk di meja', sofa: 'Duduk di sofa', stool: 'Duduk di konter', bean: 'Rebahan di bean bag' };
 
 /** Area yang bisa diklik (koordinat dunia); yang lebih atas didahulukan. */
-/** Hadiah petualangan yang sudah didapat ruangan ini: 'music' (kotak musik) dan 'ribbon' (pita kucing). */
+/** Hadiah petualangan yang sudah didapat ruangan ini: 'music' (kotak musik), 'ribbon' (pita kucing), dan 'clock' (lukisan menara). */
 const gifts = new Set();
 export const setGifts = (list) => {
   gifts.clear();
@@ -794,6 +794,25 @@ function drawLantern(c, t) {
 }
 
 /** Jam dinding: waktu lokal. */
+/** Hadiah tamat "Rumah Pukul 11.11": Nala dan Bayu di puncak menara, tergantung di bawah jam dinding. */
+function drawTowerPainting(c) {
+  const [x, y] = [CLOCK.x - 22, CLOCK.y + 35];
+  box(c, x + 2, y + 4, 44, 50, 3, 'rgba(0,0,0,.25)');
+  box(c, x, y, 44, 50, 3, '#c8963f');
+  box(c, x + 4, y + 4, 36, 42, 1, '#27325f');
+  oval(c, x + 32, y + 12, 4, 4, '#fdf0c4');
+  for (const [sx, sy] of [[9, 10], [14, 18], [36, 22], [8, 28], [24, 8]]) oval(c, x + sx, y + sy, 0.8, 0.8, '#fdf0c4');
+  box(c, x + 13, y + 24, 18, 22, 1, '#8f6a86');
+  box(c, x + 11, y + 22, 22, 4, 1, '#b58aa6');
+  oval(c, x + 22, y + 34, 6, 6, '#f7e3b0');
+  strokePath(c, '#3a2630', 1.2, () => { c.moveTo(x + 22, y + 34); c.lineTo(x + 20.4, y + 30.6); c.moveTo(x + 22, y + 34); c.lineTo(x + 25.8, y + 32); });
+  for (const [px, coat, hair] of [[18.5, '#e0913f', '#4a2b22'], [25.5, '#4f8fc0', '#2f2024']]) {
+    box(c, x + px - 2.2, y + 16.5, 4.4, 6, 1.6, coat);
+    oval(c, x + px, y + 14.6, 2.3, 2.3, '#f0c8a4');
+    oval(c, x + px, y + 13.6, 2.4, 1.5, hair);
+  }
+}
+
 function drawClock(c) {
   const { x, y, r } = CLOCK;
   oval(c, x + 2, y + 4, r + 4, r + 4, 'rgba(0,0,0,.25)');
@@ -1831,6 +1850,7 @@ export function createScene(canvas) {
 
     c.drawImage(base, 0, 0, W, DRAW_H);
     drawWindow(dt, t);
+    if (gifts.has('clock')) drawTowerPainting(c);
     drawClock(c);
     drawStringLights(t);
     drawNotes(s.notes);
