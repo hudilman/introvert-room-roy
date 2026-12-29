@@ -501,6 +501,8 @@ export function boxSound(kind, i = 0, high = false) {
   if (!effectsOn) return;
   if (kind === 'key') bell([KEY_NOTES[i] + (high ? 12 : 0)], 0.1, 0.08);
   else if (kind === 'step') bell([KEY_NOTES[i] + (high ? 12 : 0)], 0.1, 0.022);
+  else if (kind === 'giggle') bell([76, 79, 76, 81].map((n) => n + (i % 3)), 0.07, 0.04);
+  else if (kind === 'purr') bell([48, 50], 0.12, 0.03);
   else if (kind === 'boing') bell([55, 62, 69], 0.05, 0.04);
   else if (kind === 'horn') bell([70, 74, 70, 74], 0.09, 0.05);
   else if (kind === 'swap') bell([72, 76, 79, 84, 88], 0.07, 0.04);

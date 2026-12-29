@@ -49,7 +49,7 @@ Yang perlu diketahui:
 | Tic-tac-toe | Duduk berdua di meja tengah, tekan Tic-tac-toe, lalu lawan menerima ajakannya | Sama |
 | Puzzle bersama | Duduk di meja tengah, tekan Puzzle, pilih gambar (atau tambahkan gambar sendiri) dan jumlah keping; teman ikut dari kursi seberang | Sama |
 | Rakit balok bersama | Duduk di meja tengah, tekan Rakit balok, pilih tokoh atau rakit bebas; pilih balok lalu ketuk tempatnya | Sama |
-| Petualangan berdua | Klik jam dinding, pilih satu dari empat bab, lalu masing-masing pilih satu peran | Sama |
+| Petualangan berdua | Klik jam dinding, pilih satu dari lima bab, lalu masing-masing pilih satu peran | Sama |
 | Ganti gaya rambut | Tombol Gaya | Ikon gunting |
 | Pindah ruangan | Tombol Meeting / Utama di kiri atas; Meeting langsung memakai voice | Sama |
 | Voice chat di ruang utama | Tombol Voice untuk mendengar, lalu Bicara untuk menyalakan mikrofon | Sama |
@@ -72,6 +72,8 @@ public/quest.js        Petualangan "Di Balik Jam Dinding" (gambar & kontrol)
 public/quest-data.js   Peta & aturan jalannya (dipakai server & klien)
 public/quest-box.js    Bab 4 "Kotak Musik" (gambar)
 public/box-data.js     Aturan bab 4 (dipakai server & klien)
+public/quest-yarn.js   Bab 5 "Dunia Benang" (gambar)
+public/yarn-data.js    Aturan bab 5 (dipakai server & klien)
 public/rtc.js          Sambungan WebRTC antar browser
 public/voice.js        Voice chat
 public/denoise.js      Peredam bising RNNoise

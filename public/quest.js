@@ -3,7 +3,9 @@ import {
   EXITS, GLYPHS, MIRRORS, QUEST, STAGES, entryOf, inReach, isMirrors, onPlate, postsOf, route, seerOf, standOf, stepZone, traceBeam, turnerOf,
 } from './quest-data.js';
 import { BOX, LAST, keyAt, keyCenter, smallOf } from './box-data.js';
-import { SILLY, boxMoves, boxThings, drawBox } from './quest-box.js';
+import { BOX_ACTS, SILLY, boxMoves, boxStuck, boxThings, drawBox, drawCurtain } from './quest-box.js';
+import { YARN_ACTS, drawYarn, yarnMoves, yarnStuck, yarnThings } from './quest-yarn.js';
+import { YARN_LAST, yarnTug } from './yarn-data.js';
 import { drawAvatar } from './scene.js';
 
 const { zones: Z } = QUEST;
@@ -75,6 +77,11 @@ function gear(c, x, y, r, teeth, angle, color, hole) {
   c.fill();
   c.restore();
 }
+/** Bab 4 dan 5: isi babaknya beda, mesin geraknya sama. */
+const STORIES = {
+  3: { last: LAST, acts: BOX_ACTS, moves: boxMoves, things: boxThings, stuck: boxStuck, draw: drawBox },
+  4: { last: YARN_LAST, acts: YARN_ACTS, moves: yarnMoves, things: yarnThings, stuck: yarnStuck, draw: drawYarn },
+};
 let textSize = 17; // membesar di layar kecil supaya tetap terbaca
 function tag(c, text, x, y, strong) {
   c.font = `700 ${textSize}px ${FONT}`;
@@ -104,7 +111,7 @@ function ledge(c, { x, y, w, h }) {
  * @param emit(event, data, ack)  kirim ke server; ack(balasan)
  * @param lookOf(id)              penampilan pemain: { name, gender, hair, color, talk }
  * @param note(text)              pesan singkat untuk pemain
- * @param sound(kind, i, high)    bunyi bab 4: 'key', 'step', 'boing', 'horn', 'swap', 'song'
+ * @param sound(kind, i, high)    bunyi bab 4 dan 5: 'key', 'step', 'boing', 'horn', 'swap', 'song'
  */
 export function createQuest({ canvas, emit, lookOf, note, sound }) {
   const ctx = canvas.getContext('2d');
@@ -122,9 +129,10 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
   let sparks = [];
   const angles = [0, 0, 0]; // putaran roda yang sedang digambar
   let wonAt = -9999; // baru menyelesaikan satu tahap: susunannya dipamerkan sebentar
-  // Kejadian sesaat di bab 4
-  const marks = { at: 0, keys: Array(7).fill(-9999), horn: -9999, curtain: -9999, prev: 0, silly: 0, sillyUntil: 0, laugh: -9999 };
-  const inBox = () => q?.chapter === 3;
+  // Kejadian sesaat di bab 4 dan 5
+  const marks = { at: 0, keys: Array(7).fill(-9999), horn: -9999, curtain: -9999, prev: 0, silly: 0, sillyUntil: 0, laugh: -9999, dance: null, noise: 0, roll: -9999, pounce: -9999, cat: null };
+  const story = () => STORIES[q?.chapter];
+  const inBox = () => Boolean(story());
   const taps = MIRRORS.map(() => -9999);
   const showing = () => Boolean(q?.won) && performance.now() - wonAt < 1900;
   let frame = 0;
@@ -157,8 +165,13 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
   /** Bab 4: server bisa memindahkan pemain (dilempar, terpental, ganti babak). */
   function boxLoaded(before) {
     marks.at = at;
-    if (!before || before.stage !== q.stage) marks.curtain = q.stage < LAST ? at : -9999;
+    if (!before || before.stage !== q.stage) marks.curtain = q.stage < story().last ? at : -9999;
+    if (!before || before.stage !== q.stage) Object.assign(marks, { cat: null, noise: q.box.noise ?? 0, dance: before?.stage === 4 ? marks.dance : null });
     if (!before) marks.prev = BOX.pickup[(q.box.node + 3) % 4] ?? 0;
+    if (before && before.stage !== q.stage) { // babak selesai saat masih berjalan: berhenti dulu
+      path = [];
+      after = null;
+    }
     if (before && before.warp !== q.warp) {
       for (const [role, a] of Object.entries(actors)) {
         const p = q.pos[role];
@@ -178,14 +191,14 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
         sound('boing');
       }
     }
-    if (before && q.stage === LAST && before.stage < LAST) sound('song');
+    if (before && q.stage === story().last && before.stage < q.stage) sound('song');
   }
   /** Kejadian sesaat dari server. */
-  function fx({ kind, role, from, to, high, spin, i }) {
+  function fx({ kind, role, from, to, via, ms, high, spin, i, v, text, picks, same, x, y }) {
     if (!inBox()) return;
     const now = performance.now();
     if (kind === 'hop' && actors[role]) {
-      actors[role].hop = { from, to, high, spin, at: now, ms: high > 100 ? 750 : 420 };
+      actors[role].hop = { from, to, via, high, spin, at: now, ms: ms ?? (high > 100 ? 750 : 420) };
       if (high > 100) sound('boing');
     } else if (kind === 'note') {
       marks.keys[i] = now;
@@ -197,6 +210,35 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
       marks.laugh = now;
       sound('boing');
     } else if (kind === 'swap') sound('swap');
+    else if (kind === 'say') note(text);
+    else if (kind === 'giggle') {
+      marks.laugh = now;
+      sound('giggle', i);
+    } else if (kind === 'dance') {
+      marks.dance = { picks, same, at: now };
+      sound(same ? 'swap' : 'boing');
+    } else if (kind === 'noise') {
+      marks.noise = v;
+      if (role) sound('purr');
+    } else if (kind === 'roll') {
+      marks.roll = now;
+      marks.noise = 0;
+      sound('boing');
+    } else if (kind === 'pounce') {
+      marks.pounce = now;
+      sound('giggle', i);
+    } else if (kind === 'pick') {
+      sound('swap');
+      if (!calm.matches) sparks.push(...Array.from({ length: 14 }, () => ({ x, y, vx: (Math.random() - 0.5) * 260, vy: -Math.random() * 200, life: 0.9, color: '#ffe7a8' })));
+    }
+  }
+  /** Bab 5: terseret benang teman. */
+  function tugged({ x, y, zone }) {
+    const p = mine();
+    if (!p || !inBox()) return;
+    if (Math.abs(x - p.x) > 1) p.dir = x < p.x ? 'left' : 'right';
+    Object.assign(p, { x, y, zone, tugAt: performance.now() });
+    sent = { x, y, at: performance.now() };
   }
   function partnerMoved({ x, y, zone }) {
     const a = q && actors[other()];
@@ -207,20 +249,20 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
   }
   function celebrate() {
     if (calm.matches) return;
-    sparks = Array.from({ length: 70 }, () => ({ ...(inBox() ? BOX.goal : QUEST.door), vx: (Math.random() - 0.5) * 420, vy: -Math.random() * 260, life: 1.6 + Math.random() * 1.4, color: ['#ffc877', '#ffe7a8', '#ff9c83', '#7fd0d4'][Math.floor(Math.random() * 4)] }));
+    sparks = Array.from({ length: 70 }, () => ({ ...(inBox() ? { x: 400, y: 430 } : QUEST.door), vx: (Math.random() - 0.5) * 420, vy: -Math.random() * 260, life: 1.6 + Math.random() * 1.4, color: ['#ffc877', '#ffe7a8', '#ff9c83', '#7fd0d4'][Math.floor(Math.random() * 4)] }));
   }
 
   function go(target, then = null) {
     const p = mine();
     if (!p || !q.playing) return;
-    if (inBox() && q.stage === 1 && p.zone !== 'b0') { // turun dari rak kecil
+    if (q.chapter === 3 && q.stage === 1 && p.zone !== 'b0') { // turun dari rak kecil
       act('down')();
       return;
     }
     const next = route(q, q.role, p, p.zone, target);
     if (!next) {
       if (inBox()) {
-        if (q.stage < LAST) note(q.stage === 2 ? 'Kamu masinisnya. Tekan Jalan! untuk berangkat.' : q.box.carry && q.role !== q.big ? 'Kamu lagi digendong. Tekan Gelitik kalau mau turun.' : 'Belum bisa ke sana. Kalian perlu saling bantu naik.');
+        if (q.stage < story().last) note(story().stuck(q));
         return;
       }
       note(q.chapter ? 'Belum ada jalan ke sana. Selesaikan dulu mesin di tengah.' : q.role === 'gema' ? 'Belum ada jalan ke sana. Temanmu bisa memunculkan jembatan cahaya.' : 'Belum ada jalan ke sana. Jembatan cahaya terlalu tipis untukmu dan lenteramu.');
@@ -235,7 +277,7 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
   function things() {
     if (!q) return [];
     const list = [];
-    if (inBox()) return mine() ? boxThings(q, mine()).map((b) => ({ ...b, then: b.act ? act(...b.act) : null })) : list;
+    if (inBox()) return mine() ? story().things(q, mine()).map((b) => ({ ...b, then: b.act ? act(...b.act) : null })) : list;
     if (q.chapter) {
       if (showing()) return list;
       const { stage, role } = q;
@@ -265,7 +307,7 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
     const x = ((e.clientX - r.left) / r.width) * QUEST.w;
     const y = ((e.clientY - r.top) / r.height) * QUEST.h;
     const hit = things().map((t) => ({ t, d: Math.hypot(t.x - x, t.y - (t.remote ? 0 : 14) - y) })).filter(({ t, d }) => d < (t.remote ? 56 : 44)).sort((a, b) => a.d - b.d)[0]?.t;
-    if (!hit && inBox() && q.stage === 1 && mine().zone === 'b0' && y >= 490 && y <= BOX.keysBottom) {
+    if (!hit && q.chapter === 3 && q.stage === 1 && mine().zone === 'b0' && y >= 490 && y <= BOX.keysBottom) {
       const key = keyAt({ x, y, zone: 'b0' });
       go(keyCenter(key), act('key', key));
     } else if (hit?.remote) {
@@ -274,12 +316,12 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
     else go({ x, y });
   });
 
-  /** Tombol tindakan di bab 4. */
-  function move(what) {
+  /** Tombol tindakan di bab 4 dan 5. */
+  function move(what, i) {
     const p = mine();
     if (!p || !q.playing || !inBox()) return;
     const mate = actors[other()];
-    const run = () => emit('quest_act', { what, dir: p.dir }, (res) => { if (!res.ok) note(res.message); });
+    const run = () => emit('quest_act', { what, i, dir: p.dir }, (res) => { if (!res.ok) note(res.message); });
     if (what === 'lift' && p.zone === mate.zone && Math.hypot(p.x - mate.x, p.y - mate.y) > 90) go({ x: mate.x, y: mate.y }, run);
     else run();
   }
@@ -297,8 +339,9 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
       }
     }
     for (const [r, a] of Object.entries(actors)) {
-      a.size = a.size === undefined ? (r === big ? 1.2 : 0.55) : a.size + ((r === big ? 1.2 : 0.55) - a.size) * Math.min(1, dt * 5);
-      const key = q.stage === 1 ? keyAt(a) : -1;
+      const size = q.chapter === 4 ? 0.75 : q.stage >= 4 ? 0.95 : r === big ? 1.2 : 0.55;
+      a.size = a.size === undefined ? size : a.size + (size - a.size) * Math.min(1, dt * 5);
+      const key = q.chapter === 3 && q.stage === 1 ? keyAt(a) : -1;
       if (key >= 0 && key !== a.key && a.moving) {
         marks.keys[key] = now;
         sound('step', key, r !== big);
@@ -316,7 +359,7 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
     const p = mine();
     if (p && q.playing) {
       let left = SPEED * dt;
-      p.moving = path.length > 0;
+      p.moving = path.length > 0 || now - (p.tugAt ?? -9999) < 180;
       while (path.length && left > 0) {
         const [t] = path;
         const [dx, dy] = [t.x - p.x, t.y - p.y];
@@ -327,8 +370,19 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
         if (!zone) { // jembatannya keburu padam
           path = [];
           after = null;
-          note('Jembatannya padam. Minta temanmu menyalakannya lagi.');
+          if (!inBox()) note('Jembatannya padam. Minta temanmu menyalakannya lagi.');
           break;
+        }
+        if (q.chapter === 4) { // terikat benang: teman ikut terseret, atau benangnya mentok
+          const mate = actors[other()];
+          const pulled = yarnTug({ stage: q.stage, box: q.box, pos: { [q.role]: p, [other()]: { x: mate.tx, y: mate.ty } } }, q.role, next);
+          if (pulled === false) {
+            path = [];
+            after = null;
+            note('Benangnya mentok! Coba mendekat ke temanmu.');
+            break;
+          }
+          if (pulled) Object.assign(mate, { tx: pulled.x, ty: pulled.y });
         }
         if (d > 0.5) p.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
         Object.assign(p, next, { zone });
@@ -383,11 +437,13 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
 
   function drawWorld(c, now) {
     if (inBox()) {
-      drawBox(c, {
+      story().draw(c, {
+        pose: (role) => boxPose(role, now),
         q, actors, now, t: now / 1000, marks, rect, disc, glow, ledge, tag, w: QUEST.w, h: QUEST.h,
         hero: (role, pose) => drawHero(c, role, now / 1000, { ...boxPose(role, now), ...pose }),
       });
       if (now - marks.curtain > 1100) drawTags(c);
+      drawCurtain(c, story().acts[q.stage], (now - marks.curtain) / 1600, QUEST.w, QUEST.h);
     } else drawClock(c, now);
     for (const s of sparks) {
       c.globalAlpha = Math.min(1, s.life);
@@ -401,12 +457,25 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
     const pose = { scale: a.size ?? 1, lift: 0, spin: 0 };
     if (q.box.carry && role !== q.big) Object.assign(pose, { lift: 96, noLabel: true });
     if (a.hop) {
-      const { from, to, high, spin, at: start, ms } = a.hop;
+      const { from, to, via, high, spin, at: start, ms } = a.hop;
       const k = (now - start) / ms;
       if (k >= 1) a.hop = null;
-      else Object.assign(pose, { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, lift: Math.sin(k * Math.PI) * high, spin: calm.matches ? 0 : spin * k * TAU });
+      else {
+        // `via`: mendarat dulu di sana, lalu memantul ke tujuan
+        const [p1, p2, f] = !via ? [from, to, k] : k < 0.6 ? [from, via, k / 0.6] : [via, to, (k - 0.6) / 0.4];
+        const rise = Math.sin(f * Math.PI) * high * (via && k >= 0.6 ? 0.5 : 1);
+        Object.assign(pose, { x: p1.x + (p2.x - p1.x) * f, y: p1.y + (p2.y - p1.y) * f, lift: rise, spin: calm.matches ? 0 : spin * k * TAU });
+      }
     }
-    if (role === q.big && now - marks.laugh < 900) pose.spin = Math.sin(now / 50) * 0.08;
+    const step = marks.dance ? (now - marks.dance.at) / 1700 : 1;
+    if (q.chapter === 3 && q.stage >= 4 && step < 1) {
+      const pick = marks.dance.picks[role];
+      if (pick === 0) pose.dir = ['down', 'left', 'up', 'right'][Math.floor(step * 12) % 4];
+      else if (pick === 1) pose.lift = Math.abs(Math.sin(step * 3 * Math.PI)) * 60;
+      else if (pick === 2) pose.spin = Math.sin(step * 6 * Math.PI) * 0.3;
+      else pose.x = a.x + (400 + (role === 'terang' ? -26 : 26) - a.x) * Math.sin(step * Math.PI);
+    }
+    if (q.chapter === 3 && q.stage === 0 && role === q.big && now - marks.laugh < 900) pose.spin = Math.sin(now / 50) * 0.08;
     return pose;
   }
 
@@ -727,10 +796,11 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
     });
   }
 
-  function drawHero(c, role, t, { x, y, scale = 0.82, lift = 0, spin = 0, noLabel = false } = {}) {
+  function drawHero(c, role, t, { x, y, scale = 0.82, lift = 0, spin = 0, noLabel = false, dir } = {}) {
     const a = { ...actors[role] };
     a.x = x ?? a.x;
     a.y = y ?? a.y;
+    a.dir = dir ?? a.dir;
     const look = q.slots[role] && lookOf(q.slots[role].id);
     if (!look) return;
     if (role === 'terang') glow(c, a.x, a.y - 30, 115, '255,205,120', 0.4);
@@ -800,8 +870,8 @@ export function createQuest({ canvas, emit, lookOf, note, sound }) {
   }
 
   return {
-    load, partnerMoved, rang, celebrate, fx, move,
-    get moves() { return inBox() && q.playing ? boxMoves(q) : []; },
+    load, partnerMoved, rang, celebrate, fx, move, tugged,
+    get moves() { return inBox() && q.playing ? story().moves(q) : []; },
     start() {
       cancelAnimationFrame(frame);
       last = performance.now();

@@ -21,6 +21,11 @@ export const BOX = {
     s2: { x: keyX(5) - 55, y: 330, w: 110, h: 50 },
     // Babak 3: karpet kereta
     c0: { x: 50, y: 130, w: 700, h: 730 },
+    // Babak 4: sarang Burung Kukuk; `back` = di atas kepalanya
+    d0: { x: 60, y: 600, w: 680, h: 250 },
+    back: { x: 320, y: 285, w: 160, h: 34 },
+    // Babak 5: panggung kotak musik
+    e0: { x: 200, y: 520, w: 400, h: 170 },
   },
   links: { rope0: ['a0', 'a1'], rope1: ['a1', 'a2'] },
   ups: [{ x: 300, y: 715 }, { x: 470, y: 445 }], // tempat Si Besar melempar temannya ke rak di atasnya
@@ -38,8 +43,18 @@ export const BOX = {
   gap: { x: 308, y: 308 }, // rel putus sebelum stasiun akhir
   hold: { x: 308, y: 350 },
   tripMs: 2600,
+  // Tiga barang berat untuk yang besar, tiga barang terselip untuk yang kecil
+  mess: [{ x: 130, y: 780, heavy: true }, { x: 640, y: 810, heavy: true }, { x: 200, y: 660, heavy: true }, { x: 300, y: 815 }, { x: 520, y: 790 }, { x: 690, y: 680 }],
+  nest: { x: 400, y: 650 },
+  wing: { x: 215, y: 660 }, // tempat yang besar menahan sayap
+  ramp: { x: 290, y: 640 }, // tempat yang kecil memanjat sayap itu
+  belly: [{ x: 310, y: 640 }, { x: 400, y: 640 }, { x: 490, y: 640 }],
+  crown: [{ x: 345, y: 302 }, { x: 400, y: 302 }, { x: 455, y: 302 }],
+  tickles: [1, 0, 2, 1, 0, 2, 0, 1], // bagian yang geli, bergantian: yang besar, lalu yang kecil
+  poses: ['Putar', 'Loncat', 'Goyang', 'Peluk'],
+  rounds: 6,
 };
-export const LAST = 3; // jumlah babak
+export const LAST = 5; // jumlah babak
 
 export const smallOf = (q) => (q.big === 'terang' ? 'gema' : 'terang');
 export const keyAt = ({ x, y, zone }) => (zone === 'b0' && y <= BOX.keysBottom ? clamp(Math.floor((x - 60) / KEY_W), 0, 6) : -1);
@@ -62,6 +77,8 @@ export function boxZones(q, role) {
   const { box, stage, big } = q;
   if (stage === 0) return role !== big && box.carry ? [] : ['a0', 'a1', 'a2', ...box.ropes.flatMap((on, i) => (on ? [`rope${i}`] : []))];
   if (stage === 1) return ['b0', 's0', 's1', 's2'];
+  if (stage === 3) return ['d0', 'back'];
+  if (stage === 4) return ['e0'];
   return stage === 2 && role === big ? ['c0'] : [];
 }
 
@@ -78,15 +95,23 @@ export function setBox(q, stage) {
   } else if (stage === 2) {
     q.box = { node: 0, sw: [0, 1, 0, 0], aboard: [false, false, false], hold: false, trip: null };
     q.pos = { [q.big]: { x: 400, y: 600, zone: 'c0' }, [small]: { ...BOX.nodes[0], zone: 'c0' } };
+  } else if (stage === 3) {
+    q.box = { mess: BOX.mess.map(() => 0), held: { terang: null, gema: null }, hold: false, tickled: 0 }; // 0 tergeletak, 1 dibawa, 2 beres
+    q.pos = { [q.big]: { x: 480, y: 740, zone: 'd0' }, [small]: { x: 320, y: 740, zone: 'd0' } };
+  } else if (stage === 4) {
+    q.box = { picks: { terang: null, gema: null }, round: 0, match: 0 };
+    q.pos = { terang: { x: 330, y: 620, zone: 'e0' }, gema: { x: 470, y: 620, zone: 'e0' } };
   }
 }
 
-/** Langkah untuk teks tujuan dan petunjuk, 0 sampai 9. */
+/** Langkah untuk teks tujuan dan petunjuk, 0 sampai 13. */
 export function boxStep(q) {
   const { box, stage } = q;
   if (stage === 0) return box.ropes[1] ? 3 : box.swapped ? 2 : box.ropes[0] ? 1 : 0;
   if (stage === 1) return box.song >= BOX.song.length ? 6 : box.notes.every(Boolean) ? 5 : 4;
-  return stage === 2 ? (box.aboard.every(Boolean) ? 8 : 7) : 9;
+  if (stage === 2) return box.aboard.every(Boolean) ? 8 : 7;
+  if (stage === 3) return q.pos[smallOf(q)].zone === 'back' ? 11 : box.mess.every((m) => m === 2) ? 10 : 9;
+  return stage === 4 ? 12 : 13;
 }
 
 /** Pindahkan pemain dengan lompatan; `fx` memberi tahu layar supaya terlihat melayang. */
@@ -131,6 +156,9 @@ export function boxMoved(q, fx) {
   } else if (q.stage === 2 && box.hold && !box.trip && !near(pos[big], BOX.hold, 40)) {
     box.hold = false;
     return true;
+  } else if (q.stage === 3 && box.hold && !near(pos[big], BOX.wing, 40)) {
+    box.hold = false;
+    return true;
   }
   return false;
 }
@@ -145,7 +173,8 @@ export function boxAct(q, role, { what, i, dir }, fx, now) {
   const other = role === 'terang' ? 'gema' : 'terang';
   const [me, mate] = [q.pos[role], q.pos[other]];
   if (what === 'hop') {
-    if (stage < 2 ? !box.carry : isBig) fx({ kind: 'hop', role, from: { x: me.x, y: me.y }, to: { x: me.x, y: me.y }, high: isBig ? 45 : 80, spin: 0 });
+    if (stage === 4) return undefined;
+    if (stage < 2 || stage === 3 ? !box.carry : isBig) fx({ kind: 'hop', role, from: { x: me.x, y: me.y }, to: { x: me.x, y: me.y }, high: isBig ? 45 : 80, spin: 0 });
     return undefined;
   }
   if (stage === 0) {
@@ -237,7 +266,8 @@ export function boxAct(q, role, { what, i, dir }, fx, now) {
       const { node, branch } = box.trip;
       box.trip = null;
       if (node === 3 && branch === 1) {
-        q.stage = LAST;
+        swapSizes(q, fx);
+        setBox(q, 3);
         return true;
       }
       if (branch === BOX.pickup[node]) box.aboard[node] = true;
@@ -246,6 +276,60 @@ export function boxAct(q, role, { what, i, dir }, fx, now) {
       return true;
     }
     if (what === 'horn' || what === 'arrive' || what === 'go') return undefined;
+  } else if (stage === 3) {
+    const tidy = box.mess.every((m) => m === 2);
+    const riding = q.pos[smallOf(q)].zone === 'back';
+    if (what === 'take' && BOX.mess[i] && box.mess[i] === 0) {
+      if (box.held[role] !== null) return 'Tanganmu penuh. Taruh dulu di sarang.';
+      if (Boolean(BOX.mess[i].heavy) !== isBig) return isBig ? 'Jarimu kebesaran! Ini tugas temanmu yang mungil.' : 'Hrrgh, berat! Ini tugas temanmu yang besar.';
+      if (!near(me, BOX.mess[i], 56)) return 'Dekati barangnya dulu.';
+      box.mess[i] = 1;
+      box.held[role] = i;
+      return true;
+    }
+    if (what === 'put' && box.held[role] !== null) {
+      if (!near(me, BOX.nest, 60)) return 'Bawa ke sarangnya dulu.';
+      box.mess[box.held[role]] = 2;
+      box.held[role] = null;
+      return true;
+    }
+    if (what === 'hold' && isBig && tidy && !riding) {
+      if (!near(me, BOX.wing, 40)) return 'Dekati sayapnya dulu.';
+      box.hold = true;
+      return true;
+    }
+    if (what === 'climb' && !isBig && tidy && !riding) {
+      if (!near(me, BOX.ramp, 50)) return 'Dekati sayapnya dulu.';
+      if (!box.hold) {
+        leap(q, fx, role, inside('d0', me.x + 260, me.y + 120), 170, 2);
+        fx({ kind: 'say', text: 'Wuuush! Terkibas sayap. Yang besar harus menahan sayapnya dulu.' });
+        return true;
+      }
+      leap(q, fx, role, { ...BOX.crown[1], zone: 'back' }, 160, 1);
+      box.hold = false;
+      return true;
+    }
+    if (what === 'tickle' && riding) {
+      const spot = BOX.tickles[box.tickled];
+      if ((box.tickled % 2 === 0) !== isBig) return 'Dia sudah kebal! Gantian, sekarang temanmu.';
+      if (i !== spot || !near(me, (isBig ? BOX.belly : BOX.crown)[spot], 40)) return 'Bukan di situ gelinya!';
+      box.tickled += 1;
+      fx({ kind: 'giggle', i: box.tickled });
+      if (box.tickled >= BOX.tickles.length) setBox(q, 4);
+      return true;
+    }
+  } else if (stage === 4 && what === 'pose' && BOX.poses[i]) {
+    if (box.picks[role] !== null) return undefined;
+    box.picks[role] = i;
+    if (box.picks[other] === null) return true;
+    const { picks } = box;
+    const same = picks.terang === picks.gema;
+    fx({ kind: 'dance', picks, same });
+    if (same) box.match += 1;
+    box.round += 1;
+    box.picks = { terang: null, gema: null };
+    if (box.round >= BOX.rounds) q.stage = LAST;
+    return true;
   }
   return 'Tidak terjadi apa-apa.';
 }

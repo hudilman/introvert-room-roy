@@ -1,8 +1,9 @@
 // Bab 4 "Kotak Musik": gambar, benda yang bisa dipakai, dan teks tujuannya.
 import { BOX, KEY_W, LAST, keyAt, smallOf, trackAt } from './box-data.js';
+import { heart } from './quest-yarn.js';
 
 const TAU = Math.PI * 2;
-const ACTS = ['Babak 1: Digendong', 'Babak 2: Lantai Piano', 'Babak 3: Kereta Mainan'];
+export const BOX_ACTS = ['Babak 1: Digendong', 'Babak 2: Lantai Piano', 'Babak 3: Kereta Mainan', 'Babak 4: Kukuk Ngambek', 'Babak 5: Dansa Penutup'];
 const KEY_COLORS = ['#f08a7c', '#f4ad6a', '#f3d272', '#9fd08a', '#7cc7c4', '#8aa9e0', '#c193d8'];
 export const SILLY = ['Kereta nyemplung ke bak gelembung! Blub blub.', 'Kereta menabrak kue krim! Manis juga.', 'Kereta masuk gudang bantal! Bulu di mana-mana.'];
 
@@ -14,6 +15,7 @@ export function boxMoves(q) {
     if (q.box.carry) return isBig ? [['toss', 'Lempar!'], ['drop', 'Turunkan']] : [['tickle', 'Gelitik']];
     return isBig ? [['lift', 'Gendong'], ['hop', 'Loncat']] : [['hop', 'Loncat']];
   }
+  if (q.stage === 4) return q.box.mine === null ? BOX.poses.map((label, i) => ['pose', label, i]) : [];
   return q.stage === 2 && !isBig ? [['go', 'Jalan!'], ['horn', 'Tuut!']] : [['hop', 'Loncat']];
 }
 
@@ -33,8 +35,24 @@ export function boxThings(q, me) {
   } else if (stage === 2 && isBig) {
     BOX.levers.forEach((p, i) => list.push({ ...p, label: 'Tuas', act: ['switch', i], to: { x: p.x, y: p.y + 26 } }));
     if (box.aboard.every(Boolean) && !box.hold) list.push({ ...BOX.gap, label: 'Tahan rel', act: ['hold', 0], to: BOX.hold });
+  } else if (stage === 3) {
+    const riding = q.pos[smallOf(q)].zone === 'back';
+    if (riding) {
+      const spot = BOX.tickles[box.tickled];
+      if ((box.tickled % 2 === 0) === isBig) list.push({ ...(isBig ? BOX.belly : BOX.crown)[spot], label: 'Gelitik!', act: ['tickle', spot] });
+    } else if (box.held[q.role] !== null) list.push({ ...BOX.nest, label: 'Taruh', act: ['put', 0] });
+    else if (box.mess.some((m) => m !== 2)) {
+      BOX.mess.forEach((m, i) => { if (box.mess[i] === 0) list.push({ x: m.x, y: m.y, label: Boolean(m.heavy) === isBig ? 'Ambil' : '', to: { x: m.x, y: m.y + 18 }, act: ['take', i] }); });
+    } else if (isBig) list.push({ ...BOX.wing, label: box.hold ? 'Ditahan!' : 'Tahan sayap', act: ['hold', 0] });
+    else list.push({ ...BOX.ramp, label: 'Panjat', act: ['climb', 0] });
   }
   return list;
+}
+
+export function boxStuck(q) {
+  if (q.stage === 2) return 'Kamu masinisnya. Tekan Jalan! untuk berangkat.';
+  if (q.stage === 3) return 'Kamu di atas kepala Kukuk! Geser ke bagian yang geli.';
+  return q.box.carry && q.role !== q.big ? 'Kamu lagi digendong. Tekan Gelitik kalau mau turun.' : 'Belum bisa ke sana. Kalian perlu saling bantu naik.';
 }
 
 export function boxGoal(q) {
@@ -49,7 +67,11 @@ export function boxGoal(q) {
     'Indah sekali! Berdiri di dua cermin ungu, satu orang satu.',
     isBig ? 'Arahkan rel dengan tuas supaya kereta temanmu menjemput tiga penumpang.' : 'Kamu masinisnya! Jemput tiga penumpang. Temanmu yang mengarahkan relnya.',
     isBig ? 'Semua naik! Arahkan tuas kiri atas ke tengah, lalu tahan rel yang putus supaya kereta bisa lewat.' : 'Semua naik! Menuju kotak musik di tengah. Jalan kalau temanmu sudah menahan relnya.',
-    'Kotak musiknya hidup! Kalian berhasil. Penghuninya, si Burung Kukuk, sepertinya baru bangun… (bersambung)',
+    isBig ? 'Burung Kukuk ngambek, sarangnya berantakan! Kamu yang besar mengangkat barang yang berat.' : 'Burung Kukuk ngambek, sarangnya berantakan! Kamu yang mungil mengambil barang kecil yang terselip.',
+    isBig ? 'Masih cemberut! Tahan sayapnya yang mengepak supaya temanmu bisa memanjat.' : 'Masih cemberut! Panjat sayapnya setelah temanmu menahannya.',
+    'Gelitik dia bergantian sampai ketawa! Bagian yang geli menyala di layar yang gilirannya.',
+    `Kukuk bernyanyi! Pilih gaya diam-diam. Kompak atau tidak, ya? ${q.stage === 4 && q.box.mine !== null ? 'Menunggu gaya temanmu…' : ''}`,
+    `Penampilan yang indah! Kalian kompak ${q.box.match ?? 0} dari ${BOX.rounds} gaya. Ada hadiah di meja dapur ruangan kalian!`,
   ][q.step];
 }
 
@@ -57,7 +79,6 @@ export function boxGoal(q) {
 function trainAt(q, elapsed, back, prev) {
   const { node, trip } = q.box;
   const stop = 0.82; // berhenti sebelum kotak musiknya, supaya tidak tertutup
-  if (q.stage >= LAST) return trackAt(3, 1, stop - back * 0.13);
   const k = trip ? Math.min(1, elapsed / BOX.tripMs) : 0;
   const t = k * k * (3 - 2 * k) * (trip?.node === 3 && trip.branch === 1 ? stop : 1) - back * 0.13;
   const from = trip ? trip.node : node;
@@ -176,7 +197,9 @@ export function drawBox(c, kit) {
     if (next >= 0) tag(c, (box.song % 2 === 0) === (q.role === big) ? 'Kamu!' : 'Temanmu', 60 + (next + 0.5) * KEY_W, 478, true);
     if (next >= 0) BOX.song.forEach((_, i) => disc(c, 260 + i * 40, 60, 9, 9, i < box.song ? '#ffe08a' : 'rgba(255,255,255,.2)'));
     if (box.song >= BOX.song.length) mirrors(BOX.swaps[1]);
-  } else {
+  } else if (stage === 3) drawNest(c, kit, { noteIcon, line });
+  else if (stage >= 4) drawDance(c, kit, noteIcon);
+  else {
     // Karpet
     rect(c, 26, 96, 748, 780, 40, '#3f6b5c');
     rect(c, 40, 110, 720, 752, 32, '#4d7f6b');
@@ -228,21 +251,11 @@ export function drawBox(c, kit) {
       doll(c, disc, n, x, y - Math.abs(Math.sin(t * 4 + n)) * 6, 1);
     });
     // Kotak musik tujuan
-    const done = stage >= LAST;
-    if (done || box.aboard.every(Boolean)) glow(c, 400, 480, done ? 230 : 110, '255,220,140', done ? 0.8 : 0.5);
+    if (box.aboard.every(Boolean)) glow(c, 400, 480, 110, '255,220,140', 0.5);
     rect(c, 350, 470, 100, 66, 12, '#7a3f4e');
     rect(c, 356, 476, 88, 54, 9, '#a9596a');
     noteIcon(400, 504, 24, '#ffe08a');
     disc(c, 400, 468, 46, 15, '#e9c07a');
-    if (done) {
-      for (let i = 0; i < 3; i++) doll(c, disc, i, 400 + Math.cos(t * 1.4 + (i * TAU) / 3) * 34, 452 + Math.sin(t * 1.4 + (i * TAU) / 3) * 9, 0.7);
-      for (let i = 0; i < 5; i++) {
-        const k = (t * 0.35 + i / 5) % 1;
-        c.globalAlpha = 1 - k;
-        noteIcon(400 + Math.sin(k * 6 + i * 2) * 70, 440 - k * 200, 24, KEY_COLORS[i]);
-        c.globalAlpha = 1;
-      }
-    }
     BOX.levers.forEach((p, i) => {
       disc(c, p.x, p.y + 6, 25, 10, 'rgba(20,40,34,.5)');
       rect(c, p.x - 17, p.y - 20, 34, 26, 6, '#6b5560');
@@ -251,14 +264,14 @@ export function drawBox(c, kit) {
       line([{ x: p.x, y: p.y - 14 }, { x: p.x + Math.cos(a) * 30, y: p.y - 14 + Math.sin(a) * 30 }], 7, '#ffe3a3');
       disc(c, p.x + Math.cos(a) * 32, p.y - 14 + Math.sin(a) * 32, 8, 8, '#e8776a');
     });
-    if (box.aboard.every(Boolean) && !done) {
+    if (box.aboard.every(Boolean)) {
       glow(c, BOX.gap.x, BOX.gap.y, 60, box.hold ? '150,230,160' : '255,140,110', 0.6);
       if (box.hold) line([trackAt(3, 1, 0.4), trackAt(3, 1, 0.6)], 22, '#c99b62');
     }
   }
 
   const heroes = [big, small];
-  if (stage >= 2) {
+  if (stage === 2) {
     const elapsed = (box.trip?.elapsed ?? 0) + (now - marks.at);
     hero(big);
     for (let i = 3; i >= 0; i--) {
@@ -266,7 +279,7 @@ export function drawBox(c, kit) {
       if (i) {
         rect(c, p.x - 21, p.y - 20, 42, 22, 6, ['#6fb1c9', '#8fc48a', '#c193d8'][i - 1]);
         for (const x of [-12, 12]) disc(c, p.x + x, p.y + 3, 6, 6, '#3a2430');
-        if (box.aboard[i - 1] && stage < LAST) doll(c, disc, i - 1, p.x, p.y - 28, 0.72);
+        if (box.aboard[i - 1]) doll(c, disc, i - 1, p.x, p.y - 28, 0.72);
         continue;
       }
       const shake = box.trip ? Math.sin(now / 45) * 1.5 : 0;
@@ -293,24 +306,180 @@ export function drawBox(c, kit) {
   } else {
     // Yang digendong selalu di depan penggendongnya
     if (!box.carry) heroes.sort((a, b) => actors[a].y - actors[b].y);
-    for (const role of heroes) hero(role);
+    for (const role of heroes) {
+      hero(role);
+      const item = stage === 3 ? box.held[role] : null;
+      if (item !== null) mess(c, kit, item, actors[role].x, actors[role].y - (role === big ? 118 : 62));
+    }
   }
 
-  // Pergantian babak
-  const k = (now - marks.curtain) / 1600;
-  if (k < 1 && ACTS[stage]) {
-    const alpha = k < 0.6 ? 1 : (1 - k) / 0.4;
-    c.fillStyle = `rgba(40,18,36,${alpha})`;
-    c.fillRect(0, 0, w, h);
-    c.globalAlpha = alpha;
-    noteIcon(400, 380, 60, '#ffe08a');
-    c.fillStyle = '#fff3e2';
-    c.font = '700 44px ui-rounded, "Segoe UI", system-ui, sans-serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(ACTS[stage], 400, 480);
+}
+
+/** Barang yang berserakan di sekitar sarang. */
+function mess(c, { rect, disc }, i, x, y) {
+  if (i === 0) {
+    rect(c, x - 30, y - 34, 60, 40, 7, '#e8776a');
+    rect(c, x - 22, y - 26, 44, 24, 5, 'rgba(255,255,255,.3)');
+  } else if (i === 1) {
+    disc(c, x, y - 4, 32, 14, '#6fb1c9');
+    rect(c, x - 32, y - 32, 64, 28, 4, '#6fb1c9');
+    disc(c, x, y - 32, 32, 14, '#fff0d8');
+  } else if (i === 2) {
+    rect(c, x - 32, y - 12, 64, 14, 3, '#8fc48a');
+    rect(c, x - 28, y - 26, 58, 14, 3, '#c193d8');
+    rect(c, x - 32, y - 38, 60, 12, 3, '#f0c465');
+  } else if (i === 3) {
+    disc(c, x, y - 6, 11, 11, '#f0c465');
+    disc(c, x, y - 6, 6, 6, '#d9a441');
+  } else if (i === 4) {
+    disc(c, x, y - 6, 11, 11, '#7cc7c4');
+    for (const dx of [-3, 3]) disc(c, x + dx, y - 6, 2, 2, '#33505a');
+  } else {
+    disc(c, x, y - 6, 11, 11, '#e58aa0');
+    disc(c, x, y - 6, 5, 5, '#fff0f4');
+  }
+}
+
+/** Burung Kukuk di sarangnya. `joy` 0 = cemberut, 1 = ketawa. */
+function cuckoo(c, { rect, disc, t }, x, y, s, joy, flap, held) {
+  c.save();
+  c.translate(x, y);
+  c.scale(s, s);
+  const blue = '#5f9fd0';
+  for (const side of [-1, 1]) {
+    c.save();
+    c.translate(side * 112, 10);
+    c.rotate(side * (side < 0 && held ? -0.95 : -0.3 - Math.abs(Math.sin(t * (flap ? 9 : 2))) * (flap ? 0.9 : 0.12)));
+    disc(c, side * 52, 14, 78, 34, '#4a83b4');
+    for (let i = 0; i < 3; i++) disc(c, side * (74 + i * 22), 24 + i * 3, 24, 13, i % 2 ? blue : '#7db6de');
+    c.restore();
+  }
+  disc(c, 0, 0, 138, 142, blue);
+  disc(c, 0, 48, 92, 84, '#f7e7c8');
+  for (const [dx, dy, r] of [[-12, -146, 0.5], [0, -154, 0.6], [13, -146, 0.5]]) disc(c, dx, dy, 9, 26 * r + 6, '#7db6de');
+  for (const side of [-1, 1]) {
+    disc(c, side * 46, -46, 27, 27, '#ffffff');
+    if (joy > 0.6) {
+      c.strokeStyle = '#33304a';
+      c.lineWidth = 7;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.arc(side * 46, -40, 14, Math.PI, TAU);
+      c.stroke();
+    } else {
+      disc(c, side * 42, -42, 11, 12, '#33304a');
+      c.save();
+      c.translate(side * 46, -72);
+      c.rotate(side * -0.35 * (1 - joy));
+      rect(c, -26, -7, 52, 13, 6, '#3f709c');
+      c.restore();
+    }
+    disc(c, side * 82, -6, 18, 12, `rgba(240,120,130,${0.25 + joy * 0.5})`);
+  }
+  const open = joy > 0.3 ? 8 + Math.abs(Math.sin(t * 9)) * 16 * joy : 0;
+  c.fillStyle = '#f0a13c';
+  c.beginPath();
+  c.moveTo(-24, -18);
+  c.lineTo(24, -18);
+  c.lineTo(0, 8);
+  c.fill();
+  if (open) {
+    c.fillStyle = '#d17f22';
+    c.beginPath();
+    c.moveTo(-17, -4);
+    c.lineTo(17, -4);
+    c.lineTo(0, 8 + open);
+    c.fill();
+  }
+  c.restore();
+}
+
+function drawNest(c, kit, { line }) {
+  const { q, t, now, marks, rect, disc, glow, ledge, tag } = kit;
+  const { box } = q;
+  const tidy = box.mess.every((m) => m === 2);
+  const riding = q.pos[smallOf(q)].zone === 'back';
+  ledge(c, BOX.zones.d0);
+  const laugh = Math.max(0, 1 - (now - marks.laugh) / 1100);
+  const joy = riding ? Math.min(1, box.tickled / 10 + laugh * 0.8) : 0;
+  glow(c, 400, 430, 300, '255,205,150', 0.25);
+  cuckoo(c, kit, 400 + Math.sin(now / 28) * 5 * laugh, 440, 1, joy, tidy && !riding, box.hold);
+  // Sarang ranting di depannya
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 25) * Math.PI;
+    line([{ x: 400 - Math.cos(a) * 205, y: 552 + Math.sin(a) * 34 }, { x: 400 - Math.cos(a + 0.5) * 190, y: 570 + Math.sin(a + 0.5) * 36 }], 9, i % 3 ? '#a87043' : '#7a4f33');
+  }
+  BOX.mess.forEach((m, i) => {
+    if (box.mess[i] === 2) mess(c, kit, i, 262 + i * 55, 582 - (i % 2) * 8);
+    if (box.mess[i]) return;
+    if (!m.heavy) disc(c, m.x, m.y, 24, 9, '#4a2d24'); // celah lantai
+    mess(c, kit, i, m.x, m.y);
+  });
+  // Bulu beterbangan
+  if (tidy) {
+    for (let i = 0; i < 9; i++) {
+      const p = (t * 0.22 + i / 9) % 1;
+      c.save();
+      c.translate(100 + ((i * 97) % 600) + Math.sin(p * 9 + i) * 40, 200 + p * 560);
+      c.rotate(Math.sin(p * 8 + i));
+      disc(c, 0, 0, 15, 5, i % 2 ? 'rgba(125,182,222,.8)' : 'rgba(255,255,255,.75)');
+      c.restore();
+    }
+  }
+  if (riding) {
+    const spot = BOX.tickles[box.tickled];
+    const at = box.tickled % 2 ? BOX.crown[spot] : { x: BOX.belly[spot].x, y: 560 };
+    glow(c, at.x, at.y, 75, '255,235,140', 0.75 + Math.sin(t * 6) * 0.2);
+    BOX.tickles.forEach((_, i) => disc(c, 260 + i * 40, 60, 11, 11, i < box.tickled ? '#ffe08a' : 'rgba(255,255,255,.2)'));
+    if (laugh) tag(c, ['Hihihi!', 'Hahaha!', 'Aduh geli!', 'KUKUKUK!'][box.tickled % 4], 560, 250, true);
+  } else tag(c, tidy ? 'Hmph! Jangan dekat-dekat!' : 'Sarangku berantakan! Hmph!', 400, 250, false);
+}
+
+function drawDance(c, kit, noteIcon) {
+  const { q, t, now, marks, rect, disc, glow, tag } = kit;
+  const { box } = q;
+  const age = now - (marks.dance?.at ?? -9999);
+  glow(c, 400, 560, 420, '255,215,140', 0.55);
+  for (let i = 0; i < 7; i++) {
+    const p = (t * 0.2 + i / 7) % 1;
+    c.globalAlpha = Math.sin(p * Math.PI);
+    noteIcon(90 + i * 105 + Math.sin(p * 6 + i) * 30, 560 - p * 420, 28, KEY_COLORS[i]);
     c.globalAlpha = 1;
   }
+  cuckoo(c, kit, 400, 330, 0.72, 1, false, false);
+  // Panggung berputar
+  rect(c, 130, 610, 540, 170, 40, '#7a3f4e');
+  rect(c, 146, 640, 508, 122, 30, '#a9596a');
+  noteIcon(400, 712, 52, '#ffe08a');
+  disc(c, 400, 625, 285, 92, '#c98f4a');
+  disc(c, 400, 612, 285, 92, '#f0cf8c');
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU + t * 0.4;
+    disc(c, 400 + Math.cos(a) * 262, 612 + Math.sin(a) * 80, 7, 5, '#d9a650');
+  }
+  for (let i = 0; i < 3; i++) doll(c, disc, i, [175, 400, 625][i], [612, 548, 612][i] - Math.abs(Math.sin(t * 4 + i)) * 12, 1.1);
+  for (let i = 0; i < BOX.rounds; i++) disc(c, 275 + i * 50, 60, 12, 12, i < box.round ? '#ffe08a' : 'rgba(255,255,255,.2)');
+  if (age < 1900 && marks.dance) {
+    tag(c, marks.dance.same ? 'KOMPAK!' : 'Gaya bebas!', 400, 160, true);
+    if (marks.dance.same) for (let i = 0; i < 8; i++) heart(c, 260 + i * 40, 520 - age * 0.13 - (i % 3) * 30, 13, `rgba(255,120,140,${1 - age / 1900})`);
+  } else if (q.stage === 4 && box.waiting && box.mine === null) tag(c, 'Temanmu sudah memilih!', 400, 160, true);
+}
+
+/** Tirai judul saat babak berganti, dipakai bab 4 dan 5. */
+export function drawCurtain(c, title, k, w, h) {
+  if (k >= 1 || !title) return;
+  const alpha = k < 0.6 ? 1 : (1 - k) / 0.4;
+  c.fillStyle = `rgba(40,18,36,${alpha})`;
+  c.fillRect(0, 0, w, h);
+  c.globalAlpha = alpha;
+  c.fillStyle = '#ffe08a';
+  c.fillRect(340, 425, 120, 5);
+  c.fillStyle = '#fff3e2';
+  c.font = '700 44px ui-rounded, "Segoe UI", system-ui, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(title, 400, 480);
+  c.globalAlpha = 1;
 }
 
 /** Penumpang: 0 beruang, 1 bebek, 2 kelinci. */

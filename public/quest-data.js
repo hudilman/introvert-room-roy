@@ -1,11 +1,12 @@
 // "Di Balik Jam Dinding": peta dan aturan jalan. Dipakai bersama oleh server.js dan klien.
 import { BOX, boxZones } from './box-data.js';
+import { YARN, yarnZones } from './yarn-data.js';
 
 export const ROLES = {
   terang: { name: 'Si Terang', about: 'Membawa lentera. Bisa memunculkan jembatan cahaya dan melihat tanda yang tersembunyi.' },
   gema: { name: 'Si Gema', about: 'Membawa garpu tala. Bisa menyeberangi cahaya, membunyikan lonceng, dan melihat simbol di udara.' },
 };
-export const CHAPTERS = ['Jembatan Cahaya', 'Roda Bersimbol', 'Cermin dan Bandul', 'Kotak Musik'];
+export const CHAPTERS = ['Jembatan Cahaya', 'Roda Bersimbol', 'Cermin dan Bandul', 'Kotak Musik', 'Dunia Benang'];
 export const GLYPHS = ['bulan', 'bintang', 'tetes', 'daun'];
 
 export const QUEST = {
@@ -20,6 +21,7 @@ export const QUEST = {
     light1: { x: 340, y: 280, w: 60, h: 120 }, // island -> top
     bridge: { x: 620, y: 280, w: 70, h: 380 }, // jembatan besi: start -> top
     ...BOX.zones,
+    ...YARN.zones,
   },
   links: { light0: ['start', 'island'], light1: ['island', 'top'], bridge: ['start', 'top'], ...BOX.links },
   spawn: { terang: { x: 480, y: 790 }, gema: { x: 330, y: 790 } },
@@ -90,6 +92,7 @@ export function traceBeam(mirrors, stage) {
 /** Tempat yang boleh diinjak peran ini. `q.solid` = jembatan cahaya yang sedang padat. */
 export function openZones(q, role) {
   if (q.chapter === 3) return boxZones(q, role);
+  if (q.chapter === 4) return yarnZones(q, role);
   const open = q.chapter ? ['start', 'top'] : ['start', 'island', 'top'];
   if (role === 'gema') q.solid.forEach((on, i) => { if (on) open.push(`light${i}`); });
   if (q.bridge) open.push('bridge');

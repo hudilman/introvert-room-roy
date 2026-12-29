@@ -10,6 +10,7 @@ import {
 } from './public/world.js';
 import { BRICKS, MODELS, cleanBrick, currentLayer, landing } from './public/bricks-data.js';
 import { LAST, boxAct, boxMoved, boxStep, setBox } from './public/box-data.js';
+import { YARN_LAST, setYarn, yarnAct, yarnMoved, yarnStep, yarnTug } from './public/yarn-data.js';
 import {
   CHAPTERS, GLYPHS, MIRRORS, QUEST, ROLES, STAGES, inReach, isMirrors, onPlate, postsOf, spotOf, standOf, stepZone, traceBeam, turnerOf,
 } from './public/quest-data.js';
@@ -218,7 +219,7 @@ try {
   }
 }
 
-const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest);
+const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest || s.gifts?.length);
 
 let saveTimer = null;
 function writeSaved() {
@@ -528,13 +529,37 @@ const HINTS = [[
   'Berdiri di dua cermin ungu di lantai, satu orang satu.',
   'Penumpang ada di pinggir rel. Yang besar mengarahkan rel ke sana dengan tuas, yang kecil menjalankan keretanya.',
   'Arahkan tuas di kiri atas ke tengah, lalu yang besar menahan rel yang putus selama kereta lewat.',
+  'Yang besar mengambil balok, drum, dan buku. Yang kecil mengambil koin, kancing, dan cincin di celah lantai. Taruh semuanya di sarang.',
+  'Yang besar berdiri di bawah sayap kiri dan menahannya. Selama ditahan, yang kecil memanjat dari sebelahnya.',
+  'Ketuk bagian yang menyala. Mulai dari yang besar di perut, lalu yang kecil di kepala, bergantian.',
+  'Masing-masing memilih satu gaya. Mau kompak? Sepakati dulu lewat voice.',
+], [
+  'Kancing diambil dengan mendekatinya. Kalau benang nyangkut di gulungan, saling mendekat supaya lepas.',
+  'Dua pelat ada di dekat pintu atas. Berdiri satu orang satu.',
+  'Yang satu mengetuk gulungan besar untuk pegangan dan diam di sana. Yang lain mengetuk ujung rak untuk berayun.',
+  'Yang sudah di atas pegangan di gulungan di raknya, supaya temannya bisa menyusul.',
+  'Dua pelat ada di rak paling atas. Berdiri satu orang satu.',
+  'Satu naik ketapel. Yang lain mundur ke arah berlawanan dari keranjang, lihat lingkaran putihnya, lalu tekan Lepas!',
+  'Dua pelat ada di lapangan bawah. Berdiri satu orang satu.',
+  'Jalan satu per satu. Kalau batangnya menguning, berhenti dan tekan Elus kucing beberapa kali.',
+  'Bolanya selalu di tengah kalian berdua. Berdirilah di dua sisi lingkaran yang menyala.',
 ]];
 const pick = (list) => list[randomInt(list.length)];
+/** Bab 4 dan 5 punya aturan sendiri; `gift` = hadiah yang muncul di ruangan setelah tamat. */
+const STORIES = {
+  3: { last: LAST, act: boxAct, moved: boxMoved, step: boxStep, gift: 'music' },
+  4: { last: YARN_LAST, act: yarnAct, moved: yarnMoved, step: yarnStep, gift: 'ribbon' },
+};
+
 /** Teka-teki berikutnya di bab 2 dan 3. Setelah yang terakhir, jembatannya turun. */
 function setStage(quest, stage) {
   if (quest.chapter === 3) {
     quest.big ??= 'terang';
     setBox(quest, stage);
+    return;
+  }
+  if (quest.chapter === 4) {
+    setYarn(quest, stage);
     return;
   }
   quest.stage = stage;
@@ -605,9 +630,14 @@ const questState = (quest) => ({ ...quest, ...questLight(quest) });
 function stageView(quest, role) {
   const { chapter, stage, turns, won } = quest;
   if (!chapter) return { turns: [] };
-  if (chapter === 3) {
-    const { trip } = quest.box;
-    return { stage, spot: -1, turns, won, big: quest.big, warp: quest.warp, box: { ...quest.box, trip: trip && { ...trip, elapsed: Date.now() - trip.at } } };
+  if (STORIES[chapter]) {
+    const { trip, picks, ...box } = quest.box;
+    if (trip !== undefined) box.trip = trip && { ...trip, elapsed: Date.now() - trip.at };
+    if (picks) { // gaya dansa teman baru terlihat setelah dua-duanya memilih
+      box.mine = picks[role] ?? null;
+      box.waiting = Object.entries(picks).some(([r, pick]) => r !== role && pick !== null);
+    }
+    return { stage, spot: -1, turns, won, big: quest.big, warp: quest.warp, box };
   }
   const spot = spotOf(quest);
   const view = { stage, spot, turns, won };
@@ -668,12 +698,17 @@ function advanceQuest(room) {
     setStage(quest, quest.stage + 1);
   }
   const plates = [onPlate(pos.terang), onPlate(pos.gema)];
-  const boxDone = quest.chapter === 3 && quest.stage >= LAST;
-  if (boxDone || (quest.bridge && plates.every((p) => p >= 0) && plates[0] !== plates[1])) {
+  const story = STORIES[quest.chapter];
+  if ((story && quest.stage >= story.last) || (quest.bridge && plates.every((p) => p >= 0) && plates[0] !== plates[1])) {
     quest.done = true;
+    const { saved } = room;
+    if (story && !saved.gifts?.includes(story.gift)) {
+      saved.gifts = [...(saved.gifts ?? []), story.gift];
+      io.to(room.code).emit('gifts', saved.gifts);
+    }
     room.saved.questDone = [...new Set([...(room.saved.questDone ?? []), quest.chapter])];
   }
-  const step = quest.chapter === 3 ? boxStep(quest) : quest.chapter ? quest.stage + (quest.done ? 1 : 0) : quest.done ? 5 : quest.bridge ? 4 : quest.raised ? (pos.gema.zone === 'top' ? 3 : 2) : pos.gema.zone === 'island' ? 1 : 0;
+  const step = story ? story.step(quest) : quest.chapter ? quest.stage + (quest.done ? 1 : 0) : quest.done ? 5 : quest.bridge ? 4 : quest.raised ? (pos.gema.zone === 'top' ? 3 : 2) : pos.gema.zone === 'island' ? 1 : 0;
   if (step > quest.step) Object.assign(quest, { step, hints: 0, votes: [], stepAt: Date.now() }); // tidak mundur walau Si Gema berbalik
   save(room);
   sendQuest(room);
@@ -897,7 +932,7 @@ io.on('connection', (socket) => {
       history: room.history.slice(-LIMITS.history).map((m) => publicMessage(room, m)), vote: voteInfo(room, player),
       notes: room.saved.notes, strokes: room.saved.strokes,
       cat: catInfo(room), music: musicInfo(room), game: room.game,
-      access: player.host ? { code: homes.get(code).code } : null,
+      access: player.host ? { code: homes.get(code).code } : null, gifts: room.saved.gifts ?? [],
     });
     socket.to(code).emit('state', roomState(room));
   });
@@ -1262,9 +1297,19 @@ io.on('connection', (socket) => {
   onPlayer('quest_open', [2, 6], (_data, player, room) => {
     if (player.channel === 'meeting') return fail('in_meeting', 'Kembali dulu ke ruang Utama.');
     room.saved.quest ??= newQuest();
-    room.saved.quest.chapter ??= 0; // tersimpan sebelum ada bab lain
+    const { quest } = room.saved;
+    quest.chapter ??= 0; // tersimpan sebelum ada bab lain
+    if (quest.chapter === 3 && quest.done && quest.stage < LAST) { // tamat sebelum babak Burung Kukuk ada: lanjutkan
+      quest.done = false;
+      setBox(quest, 3);
+    }
     room.questOpen.add(player.id);
     return { ok: true, quest: questView(room, player.id) };
+  });
+
+  onPlayer('music_box', [0.25, 1], (_data, player, room) => {
+    if (!room.saved.gifts?.includes('music')) return fail('invalid', 'Kotak musiknya belum ada.');
+    io.to(room.code).emit('music_box', player.name);
   });
 
   onPlayer('quest_close', [2, 10], (_data, player, room) => closeQuest(room, player.id));
@@ -1309,13 +1354,26 @@ io.on('connection', (socket) => {
     const zone = Number.isFinite(point.x) && Number.isFinite(point.y) ? stepZone(questState(quest), role, me.zone, point) : null;
     if (!zone) return { ...fail('blocked', 'Belum ada jalan ke sana.'), pos: me };
     const before = JSON.stringify([questLight(quest), quest.ready, onPlate(me), me.zone, spotOf(quest)]);
-    Object.assign(me, point, { zone });
-    const other = room.questSlots[role === 'terang' ? 'gema' : 'terang'];
-    io.to(other).emit('quest_move', me);
-    if (quest.chapter === 3) {
-      if (boxMoved(quest, questFx(room))) advanceQuest(room);
+    const mateRole = role === 'terang' ? 'gema' : 'terang';
+    const other = room.questSlots[mateRole];
+    const story = STORIES[quest.chapter];
+    if (story) {
+      const mate = quest.pos[mateRole];
+      const pulled = quest.chapter === 4 ? yarnTug(quest, role, point) : null;
+      if (pulled === false) return { ...fail('blocked', 'Benangnya mentok.'), pos: me };
+      const [from, mateFrom] = [{ x: me.x, y: me.y }, pulled && { x: mate.x, y: mate.y }];
+      Object.assign(me, point, { zone });
+      io.to(other).emit('quest_move', me);
+      if (pulled) {
+        Object.assign(mate, pulled);
+        io.to(other).emit('quest_tug', mate);
+        io.to(room.questSlots[role]).emit('quest_move', mate);
+      }
+      if (story.moved(quest, questFx(room), role, from, mateFrom)) advanceQuest(room);
       return;
     }
+    Object.assign(me, point, { zone });
+    io.to(other).emit('quest_move', me);
     if (JSON.stringify([questLight(quest), quest.ready, onPlate(me), zone, spotOf(quest)]) !== before || (quest.ready[role] && !inReach(me, QUEST.winches[role]))) advanceQuest(room);
   });
 
@@ -1328,12 +1386,13 @@ io.on('connection', (socket) => {
   onQuest('quest_act', [3, 8], (data, role, room, quest) => {
     const me = quest.pos[role];
     const { chapter, stage } = quest;
-    if (chapter === 3) {
-      if (stage >= LAST) return;
-      const result = boxAct(quest, role, data, questFx(room), Date.now());
+    const story = STORIES[chapter];
+    if (story) {
+      if (stage >= story.last) return;
+      const result = story.act(quest, role, data, questFx(room), Date.now());
       if (typeof result === 'string') return fail('box', result);
       if (result) {
-        boxMoved(quest, questFx(room));
+        story.moved(quest, questFx(room), role);
         advanceQuest(room);
       }
       return;

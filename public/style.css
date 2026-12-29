@@ -721,7 +721,7 @@ dialog:not([open]) { transform: translateY(10px) scale(0.98); }
 #questGlyphs button[aria-pressed="true"] { border-color: var(--amber); }
 #questMoves { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
 #questMoves[hidden] { display: none; }
-#questMoves button { flex: 0 1 180px; min-height: 46px; }
+#questMoves button { flex: 0 1 180px; min-height: 46px; padding-inline: 8px; }
 #questStatus { min-height: 42px; margin-top: 6px; color: var(--muted); font-size: 14px; text-align: center; }
 
 /* ---------- HP ---------- */

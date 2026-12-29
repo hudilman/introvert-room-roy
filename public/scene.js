@@ -25,9 +25,18 @@ const SEAT_AREA = { chair: [45, 105, 30], sofa: [44, 88, 14], stool: [30, 44, 12
 const SEAT_LABEL = { chair: 'Duduk di meja', sofa: 'Duduk di sofa', stool: 'Duduk di konter', bean: 'Rebahan di bean bag' };
 
 /** Area yang bisa diklik (koordinat dunia); yang lebih atas didahulukan. */
+/** Hadiah petualangan yang sudah didapat ruangan ini: 'music' (kotak musik) dan 'ribbon' (pita kucing). */
+const gifts = new Set();
+export const setGifts = (list) => {
+  gifts.clear();
+  for (const gift of list) gifts.add(gift);
+};
+const MUSIC_BOX = { x: 1238, y: 270 };
+
 export const HOTSPOTS = [
   { type: 'cat', label: 'Elus kucing', x: 0, y: 0, w: 150, h: 95 }, // posisinya mengikuti kucing; harus tetap yang pertama
   { type: 'clock', label: 'Masuk ke balik jam', x: CLOCK.x - 34, y: CLOCK.y - 34, w: 68, h: 68 },
+  { type: 'musicbox', gift: 'music', label: 'Putar kotak musik', x: MUSIC_BOX.x - 22, y: MUSIC_BOX.y - 46, w: 44, h: 54 },
   { type: 'vinyl', label: 'Pilih lagu', x: VINYL.x - 72, y: VINYL.y - 86, w: 144, h: 92 },
   { type: 'easel', label: 'Papan gambar bersama', x: EASEL.x - 50, y: EASEL.y - 122, w: 100, h: 126 },
   { type: 'board', label: 'Papan catatan', x: BOARD.x - 8, y: BOARD.y - 8, w: BOARD.w + 16, h: BOARD.h + 16 },
@@ -42,10 +51,10 @@ export const HOTSPOTS = [
 ];
 
 /** Benda yang diberi label saat tombol bantuan ditekan; tempat duduk sejenis cukup satu label. */
-export const GUIDE = HOTSPOTS.filter((h) => !h.seat || ['sofa1', 'stool1', 'bean2'].includes(h.seat));
+export const GUIDE = HOTSPOTS.filter((h) => !h.gift).filter((h) => !h.seat || ['sofa1', 'stool1', 'bean2'].includes(h.seat));
 
 export const hotspotAt = (x, y) =>
-  HOTSPOTS.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) ?? null;
+  HOTSPOTS.find((h) => (!h.gift || gifts.has(h.gift)) && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) ?? null;
 
 /* ---------- Alat bantu ---------- */
 
@@ -223,6 +232,29 @@ function drawCounter(c) {
   for (let i = 0; i < 3; i++) box(c, 1194, 271 - i * 11, 26, 11, 3, i % 2 ? '#d7819b' : '#f0e4d0');
 }
 
+function drawMusicBox(c, t, playing) {
+  const { x, y } = MUSIC_BOX;
+  box(c, x - 16, y - 16, 32, 20, 4, '#7a3f4e');
+  box(c, x - 13, y - 13, 26, 14, 3, '#a9596a');
+  oval(c, x, y - 17, 15, 4, '#e9c07a');
+  // Burung kukuk kecil di atasnya, berputar saat lagunya main
+  const turn = playing ? Math.cos(t * 3) : 1;
+  oval(c, x, y - 26, 7 * Math.max(0.35, Math.abs(turn)), 7, '#5f9fd0');
+  oval(c, x, y - 35, 5, 5, '#5f9fd0');
+  oval(c, x + 5 * turn, y - 34, 2.6, 1.6, '#f0a13c');
+  if (!playing) return;
+  glow(c, x, y - 24, 46, '255,220,140', 0.4);
+  for (let i = 0; i < 3; i++) {
+    const p = (t * 0.5 + i / 3) % 1;
+    c.globalAlpha = 1 - p;
+    c.fillStyle = ['#f08a7c', '#f3d272', '#7cc7c4'][i];
+    c.font = `700 16px ${FONT}`;
+    c.textAlign = 'center';
+    c.fillText('\u266a', x + Math.sin(p * 6 + i * 2) * 16, y - 44 - p * 40);
+  }
+  c.globalAlpha = 1;
+}
+
 function drawSill(c) {
   const { x, y, w, h } = WINDOW;
   // Pot & buku di ambang jendela
@@ -371,8 +403,30 @@ function strokePath(c, color, width, draw) {
   c.stroke();
 }
 
+let bigBow = false; // pita kucing raksasa di petualangan
+function drawBow(c) {
+  for (const s of [-1, 1]) {
+    c.beginPath();
+    c.moveTo(0, 17);
+    c.quadraticCurveTo(s * 9, 8, s * 14, 12);
+    c.quadraticCurveTo(s * 16, 19, s * 13, 25);
+    c.quadraticCurveTo(s * 7, 25, 0, 17);
+    c.fillStyle = '#e8606a';
+    c.fill();
+  }
+  oval(c, 0, 17.5, 3.6, 3.4, '#b83f50');
+}
+/** Kucing ruangan versi raksasa: 'curled', 'walking', atau 'sitting'. */
+export function drawBigCat(c, kind, t, happy, bow) {
+  bigBow = bow;
+  if (kind === 'curled') drawCatCurled(c, t, happy, 0);
+  else drawCatWalking(c, kind === 'walking' ? t : 0);
+  bigBow = false;
+}
+
 /** Kepala kucing di titik (0,0). happy: 0 = tidur, 1 = senang. */
 function drawCatHead(c, t, happy) {
+  if (gifts.has('ribbon') || bigBow) drawBow(c);
   const twitch = Math.sin(t * 13) * 2.5 * happy;
   for (const s of [-1, 1]) {
     for (const [k, fill] of [[1, FUR.main], [0.55, '#eab3a0']]) {
@@ -1372,6 +1426,7 @@ export function createScene(canvas) {
   }));
   const hearts = [];
   let sky = { from: 'night', to: 'night', mix: 0, daylight: 0, rain: 1 };
+  let musicUntil = 0; // kotak musik hadiah sedang main
   let catRoute = null;
   const cat = { x: HOME.x, y: HOME.y, moving: false, dir: -1, edge: 1, lift: 0, awakeUntil: 0, rollAt: -1e6, press: 0 };
   let tableLamp = 0.3;
@@ -1759,6 +1814,7 @@ export function createScene(canvas) {
     drawClock(c);
     drawStringLights(t);
     drawNotes(s.notes);
+    if (gifts.has('music')) drawMusicBox(c, t, now < musicUntil);
 
     if (s.target) {
       const pulse = 1 + Math.sin(t * 7) * 0.14;
@@ -1830,5 +1886,5 @@ export function createScene(canvas) {
     }
   }
 
-  return { view, resize, render, toWorld, panBy, stopPan: () => { pan = null; }, petCat, strum, setCat, catWalking: () => cat.moving };
+  return { view, resize, render, toWorld, panBy, stopPan: () => { pan = null; }, petCat, strum, setCat, playMusicBox: (ms) => { musicUntil = performance.now() + ms; }, catWalking: () => cat.moving };
 }

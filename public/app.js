@@ -1,7 +1,7 @@
 import {
   CHORDS, COLORS, EMOTES, GENDERS, H, HAIRS, ITEMS, ITEM_MS, LIMITS, MAX_PLAYERS, NOTE_COLORS, PAINT, PET_SPOTS, PLAYER_SPOT, PUZZLE, REACTIONS, SEATS, SIP_MS, TRACKS, VOTE_MIN_PLAYERS, VR_MS, W, findPath, hairFor, isBlocked,
 } from './world.js';
-import { GUIDE, createScene, drawAvatar, hotspotAt } from './scene.js';
+import { GUIDE, createScene, drawAvatar, hotspotAt, setGifts } from './scene.js';
 import { iconSvg } from './icons.js';
 import {
   boxSound, ping, playChord, playTrack, purr, setDucked, setEffects, setMusicAudible, setRain, setRainLevel, questSound, snap, unlockAudio, wakeAudio,
@@ -15,6 +15,7 @@ import { BRICKS, MODELS } from './bricks-data.js';
 import { createBricks, drawModel, drawPart } from './bricks.js';
 import { CHAPTERS, ROLES } from './quest-data.js';
 import { boxGoal } from './quest-box.js';
+import { yarnGoal } from './quest-yarn.js';
 import { GLYPHS, createQuest, drawGlyph } from './quest.js';
 
 const $ = (id) => document.getElementById(id);
@@ -319,6 +320,7 @@ function join(profile) {
     notes = res.notes;
     renderNotes();
     setCat(res.cat);
+    setGifts(res.gifts);
     setMusicInfo(res.music);
     setInvite(null);
     setGame(res.game);
@@ -1192,6 +1194,7 @@ $('room').addEventListener('click', (e) => {
   if (spot?.type === 'board') openNotes();
   else if (spot?.type === 'easel') openDialog('paintDialog');
   else if (spot?.type === 'clock') openQuest();
+  else if (spot?.type === 'musicbox') send('music_box', {});
   else if (spot?.type === 'table' && game) openDialog('gameDialog');
   else if (typing && me()?.seat) return;
   else if (spot?.type === 'item') goItem(spot.item);
@@ -2239,6 +2242,7 @@ function questGoal(q) {
     q.chapter === 1 ? 'Roda-rodanya berputar lagi! Bab 2 selesai.' : 'Seluruh mesin jamnya hidup lagi! Bab 3 selesai. Eh, ada kotak musik di belakang sana…',
   ];
   if (q.chapter === 3) return boxGoal(q);
+  if (q.chapter === 4) return yarnGoal(q);
   if (q.chapter === 1) {
     return [
       light ? 'Berdiri di depan sebuah roda untuk melihat simbolnya, lalu ceritakan ke temanmu.' : 'Kamu tahu simbol yang benar untuk tiap roda, tapi tidak melihat isinya sekarang. Tanya temanmu, lalu putar engkolnya.',
@@ -2276,15 +2280,15 @@ function renderQuest() {
   for (const b of $('questGlyphs').children) b.setAttribute('aria-pressed', b.dataset.glyph === q.glyph);
   const moves = playing ? quest.moves : [];
   $('questMoves').hidden = !moves.length;
-  const kinds = moves.map(([what]) => what).join();
+  const kinds = moves.map(([what, label]) => `${what} ${label}`).join();
   if ($('questMoves').dataset.kinds !== kinds) {
     $('questMoves').dataset.kinds = kinds;
-    $('questMoves').replaceChildren(...moves.map(([what, label]) => {
+    $('questMoves').replaceChildren(...moves.map(([what, label, i]) => {
       const b = document.createElement('button');
       b.className = 'primary';
       b.textContent = label;
       b.dataset.move = what;
-      b.addEventListener('click', () => quest.move(what));
+      b.addEventListener('click', () => quest.move(what, i));
       return b;
     }));
   }
@@ -2391,6 +2395,19 @@ socket.on('quest', (state) => {
   renderQuest();
 });
 socket.on('quest_move', (pos) => quest.partnerMoved(pos));
+socket.on('quest_tug', (pos) => quest.tugged(pos));
+socket.on('gifts', (list) => {
+  if (!session) return;
+  setGifts(list);
+  if (list.at(-1) === 'music') toast('Hadiah baru: kotak musik Burung Kukuk ada di meja dapur!', 6000);
+  else toast('Hadiah baru: kucing kalian sekarang memakai pita benang!', 6000);
+});
+socket.on('music_box', (name) => {
+  if (!session) return;
+  scene.playMusicBox(3600);
+  boxSound('song');
+  toast(`${name} memutar kotak musik.`);
+});
 socket.on('quest_fx', (info) => quest.fx(info));
 socket.on('quest_bell', ({ i, good }) => {
   if (!quest.state) return;
