@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import express from 'express';
 import { Server } from 'socket.io';
 import {
@@ -15,6 +16,7 @@ import {
   CHAPTERS, GLYPHS, MIRRORS, QUEST, ROLES, STAGES, inReach, isMirrors, onPlate, postsOf, spotOf, standOf, stepZone, traceBeam, turnerOf,
 } from './public/quest-data.js';
 import { censor } from './kata-kasar.js';
+import { attachSaga } from './saga-server.js';
 
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 64;
@@ -53,6 +55,20 @@ const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
 app.use('/vendor/noise', express.static(path.join(rootDir, 'node_modules/@sapphi-red/web-noise-suppressor/dist')));
+/** Pustaka 3D (2 MB) dikirim terkompresi supaya cepat dimuat di HP dan TV. */
+const packed = new Map();
+app.get(/^\/vendor\/three\/(three\.(?:module|core)\.js)$/, (req, res, next) => {
+  const name = req.params[0];
+  fs.stat(path.join(rootDir, 'node_modules/three/build', name), (err, info) => {
+    if (err) return next();
+    res.set({ 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding', ETag: `"${name}-${info.size}"` });
+    if (req.fresh) return res.status(304).end();
+    res.type('js');
+    if (!req.acceptsEncodings('gzip')) return res.sendFile(name, { root: path.join(rootDir, 'node_modules/three/build'), cacheControl: false });
+    if (!packed.has(name)) packed.set(name, gzipSync(fs.readFileSync(path.join(rootDir, 'node_modules/three/build', name))));
+    return res.set('Content-Encoding', 'gzip').end(packed.get(name));
+  });
+});
 app.use(express.static(publicDir));
 
 /* Gambar puzzle unggahan. Nama berkasnya acak dan hanya diberitahukan ke orang di ruangannya. */
@@ -219,7 +235,7 @@ try {
   }
 }
 
-const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest || s.gifts?.length);
+const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest || s.saga || s.gifts?.length);
 
 let saveTimer = null;
 function writeSaved() {
@@ -499,6 +515,7 @@ function syncGame(room) {
     toTable(room, 'puzzle_piece', pieceInfo(room, i));
   }
   for (const id of room.questOpen) if (!room.players.has(id)) closeQuest(room, id);
+  saga.sync(room);
 }
 
 /* ---------- Petualangan "Di Balik Jam Dinding" ---------- */
@@ -684,6 +701,13 @@ function closeQuest(room, id) {
   }
   sendQuest(room);
 }
+/** Hadiah tamat yang menetap di ruang tamu. */
+function giveGift(room, gift) {
+  const { saved } = room;
+  if (saved.gifts?.includes(gift)) return;
+  saved.gifts = [...(saved.gifts ?? []), gift];
+  io.to(room.code).emit('gifts', saved.gifts);
+}
 /** Dipanggil setelah sesuatu berubah: hitung langkahnya, lalu kabari keduanya. */
 function advanceQuest(room) {
   const { quest } = room.saved;
@@ -701,11 +725,7 @@ function advanceQuest(room) {
   const story = STORIES[quest.chapter];
   if ((story && quest.stage >= story.last) || (quest.bridge && plates.every((p) => p >= 0) && plates[0] !== plates[1])) {
     quest.done = true;
-    const { saved } = room;
-    if (story && !saved.gifts?.includes(story.gift)) {
-      saved.gifts = [...(saved.gifts ?? []), story.gift];
-      io.to(room.code).emit('gifts', saved.gifts);
-    }
+    if (story) giveGift(room, story.gift);
     room.saved.questDone = [...new Set([...(room.saved.questDone ?? []), quest.chapter])];
   }
   const step = story ? story.step(quest) : quest.chapter ? quest.stage + (quest.done ? 1 : 0) : quest.done ? 5 : quest.bridge ? 4 : quest.raised ? (pos.gema.zone === 'top' ? 3 : 2) : pos.gema.zone === 'island' ? 1 : 0;
@@ -803,6 +823,10 @@ function safely(event, ack, run) {
     ack?.(fail('server_error', 'Ada yang tidak beres di server. Coba lagi ya.'));
   }
 }
+
+/* ---------- Petualangan 3D "Rumah Pukul 11.11" ---------- */
+
+const saga = attachSaga({ io, save, fail, hintMs: HINT_MS, onEnd: (room) => giveGift(room, 'clock') });
 
 /* ---------- Socket.io ---------- */
 
@@ -1553,6 +1577,8 @@ io.on('connection', (socket) => {
     if (player.item !== 'guitar' || !CHORDS.includes(data.chord)) return fail('invalid', 'Ambil gitarnya dulu.');
     io.to(room.code).emit('strum', { id: player.id, chord: data.chord });
   });
+
+  saga.register(onPlayer);
 
   onPlayer('pet_cat', [5, 10], (_data, player, room) => {
     const near = (s) => Math.hypot(player.x - s.x, player.y - s.y);
