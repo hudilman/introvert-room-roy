@@ -50,6 +50,8 @@ Yang perlu diketahui:
 | Puzzle bersama | Duduk di meja tengah, tekan Puzzle, pilih gambar (atau tambahkan gambar sendiri) dan jumlah keping; teman ikut dari kursi seberang | Sama |
 | Rakit balok bersama | Duduk di meja tengah, tekan Rakit balok, pilih tokoh atau rakit bebas; pilih balok lalu ketuk tempatnya | Sama |
 | Petualangan berdua | Klik jam dinding, pilih satu dari lima bab, lalu masing-masing pilih satu peran | Sama |
+| Main dengan stick (Xbox, PlayStation, dan sejenisnya) | Analog kiri atau D-pad untuk jalan, tombol bawah (A / ✕) untuk memakai benda yang menyala, tombol Menu / Options untuk memilih tombol di layar | Sama, kalau stick-nya tersambung ke HP |
+| Keyboard di petualangan | WASD / panah untuk jalan, `E` pakai benda, `Spasi` dan `Q` tindakan, `1`-`4` simbol atau gaya dansa | - |
 | Ganti gaya rambut | Tombol Gaya | Ikon gunting |
 | Pindah ruangan | Tombol Meeting / Utama di kiri atas; Meeting langsung memakai voice | Sama |
 | Voice chat di ruang utama | Tombol Voice untuk mendengar, lalu Bicara untuk menyalakan mikrofon | Sama |
@@ -64,6 +66,7 @@ server.js              Express + Socket.io, room di memory, semua validasi
 public/world.js        Posisi kursi, rintangan, batas teks (dipakai server & klien)
 public/scene.js        Semua gambar Canvas
 public/app.js          Input, sinkronisasi, UI
+public/gamepad.js      Stick controller
 public/audio.js        Hujan & lo-fi sintetis
 public/puzzle.js       Puzzle bersama: gambar, bentuk keping, meja
 public/bricks.js       Meja rakit balok (gambar isometrik & kontrol)

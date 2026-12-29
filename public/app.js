@@ -1,7 +1,8 @@
 import {
   CHORDS, COLORS, EMOTES, GENDERS, H, HAIRS, ITEMS, ITEM_MS, LIMITS, MAX_PLAYERS, NOTE_COLORS, PAINT, PET_SPOTS, PLAYER_SPOT, PUZZLE, REACTIONS, SEATS, SIP_MS, TRACKS, VOTE_MIN_PLAYERS, VR_MS, W, findPath, hairFor, isBlocked,
 } from './world.js';
-import { GUIDE, createScene, drawAvatar, hotspotAt, setGifts } from './scene.js';
+import { GUIDE, createScene, drawAvatar, hotspotAt, setGifts, spotsNear } from './scene.js';
+import { createPad } from './gamepad.js';
 import { iconSvg } from './icons.js';
 import {
   boxSound, ping, playChord, playTrack, purr, setDucked, setEffects, setMusicAudible, setRain, setRainLevel, questSound, snap, unlockAudio, wakeAudio,
@@ -300,9 +301,14 @@ function join(profile) {
       }
       return;
     }
+    if (err && session) {
+      // Putus lagi saat sedang masuk ulang: tetap menunggu, 'connect' berikutnya mencoba lagi
+      if (socket.connected) socket.disconnect().connect();
+      return;
+    }
     if (err || !res.ok) {
       leaveRoom(err ? 'Server belum bisa dihubungi. Coba lagi sebentar.' : res.message);
-      if (err) socket.disconnect().connect(); // jangan sampai join yang terlambat tetap diproses
+      if (err && socket.connected) socket.disconnect().connect(); // jangan sampai join yang terlambat tetap diproses
       if (res?.error === 'wrong_password') $('password').select();
       if (res?.error === 'wrong_code') $('code').select();
       return;
@@ -1085,13 +1091,13 @@ const facing = (dx, dy, current) => {
 function updateMe(p, dt, now) {
   p.moving = false;
   if (seatRequest === 'sit') return;
-  const kx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
-  const ky = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0);
+  const kx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0) + padMove.x;
+  const ky = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0) + padMove.y;
 
   if (kx || ky) {
     if (p.seat && !standUp()) return;
     stopMoving();
-    const step = (SPEED * dt) / Math.hypot(kx, ky);
+    const step = (SPEED * dt) / Math.max(1, Math.hypot(kx, ky)); // analog setengah = jalan pelan
     if (!isBlocked(p.x + kx * step, p.y)) p.x += kx * step;
     if (!isBlocked(p.x, p.y + ky * step)) p.y += ky * step;
     p.dir = facing(kx, ky, p.dir);
@@ -1137,15 +1143,18 @@ const KEYMAP = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
 };
+/** Arah dari tombol; remote TV dan sebagian browser Android mengosongkan `code`, jadi `key` ikut dibaca. */
+const keyDir = (e) => KEYMAP[e.code] || KEYMAP[e.key];
 const isTyping = (el) => el.matches?.('input, textarea, select') || document.querySelector('dialog[open]');
 
 window.addEventListener('keydown', (e) => {
+  if (questKey(e)) return;
   if (e.code === 'Escape' && e.target === $('chatInput')) e.target.blur(); // kembali ke WASD
   if (!session || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('meeting').hidden && e.code !== 'Enter') return; // ruangannya sedang tidak terlihat
-  if (KEYMAP[e.code]) {
+  if (keyDir(e)) {
     e.preventDefault();
-    keys.add(KEYMAP[e.code]);
+    keys.add(keyDir(e));
   } else if (e.code === 'KeyE' && !e.repeat) {
     if (me()?.seat) standUp();
     else goNearestSeat();
@@ -1154,8 +1163,8 @@ window.addEventListener('keydown', (e) => {
     $('chatInput').focus();
   }
 });
-window.addEventListener('keyup', (e) => keys.delete(KEYMAP[e.code]));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('keyup', (e) => { keys.delete(keyDir(e)); questKeys.delete(keyDir(e)); });
+window.addEventListener('blur', () => { keys.clear(); questKeys.clear(); });
 document.addEventListener('focusin', (e) => isTyping(e.target) && keys.clear());
 
 /* ---------- Klik / tap di ruangan ---------- */
@@ -1191,22 +1200,28 @@ $('room').addEventListener('click', (e) => {
   document.activeElement?.blur();
   const pos = scene.toWorld(e.offsetX, e.offsetY);
   const spot = hotspotAt(pos.x, pos.y);
-  if (spot?.type === 'board') openNotes();
-  else if (spot?.type === 'easel') openDialog('paintDialog');
-  else if (spot?.type === 'clock') openQuest();
-  else if (spot?.type === 'musicbox') send('music_box', {});
-  else if (spot?.type === 'table' && game) openDialog('gameDialog');
-  else if (typing && me()?.seat) return;
-  else if (spot?.type === 'item') goItem(spot.item);
-  else if (spot?.type === 'vinyl') goVinyl();
-  else if (spot?.type === 'cat') goPet();
-  else if (spot?.type === 'seat') goSit(spot.seat);
-  else if (spot?.type === 'table') {
+  const walks = !spot || ['item', 'vinyl', 'cat', 'seat'].includes(spot.type) || (spot.type === 'table' && !game);
+  if (walks && typing && me()?.seat) return;
+  if (spot) useSpot(spot);
+  else walkTo(pos.x, pos.y);
+});
+
+/** Pakai satu benda di ruangan, lewat klik, tap, atau stick. */
+function useSpot(spot) {
+  if (spot.type === 'board') openNotes();
+  else if (spot.type === 'easel') openDialog('paintDialog');
+  else if (spot.type === 'clock') openQuest();
+  else if (spot.type === 'musicbox') send('music_box', {});
+  else if (spot.type === 'table' && game) openDialog('gameDialog');
+  else if (spot.type === 'item') goItem(spot.item);
+  else if (spot.type === 'vinyl') goVinyl();
+  else if (spot.type === 'cat') goPet();
+  else if (spot.type === 'seat') goSit(spot.seat);
+  else if (spot.type === 'table') {
     if (SEATS[me()?.seat]?.kind === 'chair') toast('Pilih permainannya lewat tombol di bawah.');
     else goNearestSeat('chair');
   }
-  else walkTo(pos.x, pos.y);
-});
+}
 
 let hover = null; // benda di bawah kursor, diberi label di layar
 function setHover(spot) {
@@ -1225,6 +1240,10 @@ $('room').addEventListener('pointerleave', () => setHover(null));
 function hintsNow(now) {
   if (!session) return [];
   if (now < guideUntil) return GUIDE;
+  if (padSpot) {
+    const sitter = padSpot.seat && sitterOf(padSpot.seat);
+    return [{ ...padSpot, label: `${pad.names.a}  ${sitter ? `Dipakai ${sitter.name}` : padSpot.label}` }];
+  }
   if (!hover || (hover.seat && me()?.seat === hover.seat)) return [];
   const sitter = hover.seat && sitterOf(hover.seat);
   return [sitter ? { ...hover, label: `Dipakai ${sitter.name}` } : hover];
@@ -1748,6 +1767,7 @@ function renderPuzzle() {
   $('puzzlePicker').hidden = !picking || cropping;
   $('photoCrop').hidden = !picking || !cropping;
   $('puzzleTable').hidden = $('puzzleTools').hidden = picking;
+  $('puzzleDialog').classList.toggle('table', !picking);
   $('puzzleBack').hidden = !puzzle.active;
   $('puzzlePeek').hidden = done;
   $('puzzleNew').textContent = done ? 'Main lagi' : 'Ganti puzzle';
@@ -2075,6 +2095,7 @@ function renderBricks() {
   const done = bricksDone();
   $('bricksPicker').hidden = !picking;
   $('bricksTable').hidden = $('bricksTools').hidden = picking;
+  $('bricksDialog').classList.toggle('table', !picking);
   $('bricksTable').classList.toggle('free', !guided);
   $('bricksParts').hidden = done;
   $('bricksColors').hidden = $('bricksRotate').hidden = $('bricksRemove').hidden = guided;
@@ -2223,6 +2244,7 @@ const quest = createQuest({
   lookOf: (id) => players.get(id),
   note: (text) => questNote(text, 3500),
   sound: boxSound,
+  rumble: (power, ms) => { if (device === 'pad') pad.rumble(power, ms); },
 });
 const GLYPH_LABELS = { bulan: 'Bulan', bintang: 'Bintang', tetes: 'Tetes air', daun: 'Daun' };
 let questNoteTimer;
@@ -2273,20 +2295,31 @@ function renderQuest() {
   const q = quest.state;
   if (!q || !$('questDialog').open) return;
   const playing = Boolean(q.role) && q.playing;
+  const names = questNames();
+  quest.keys = names;
   $('questTitle').textContent = playing ? `Bab ${q.chapter + 1}: ${CHAPTERS[q.chapter]}` : 'Di Balik Jam Dinding';
   $('questLobby').hidden = playing;
+  if (playing && !$('questDialog').classList.contains('table')) document.activeElement?.blur(); // Spasi untuk karakternya, bukan tombol Voice
+  $('questDialog').classList.toggle('table', playing);
   $('questPlay').hidden = $('questTools').hidden = !playing;
   $('questGlyphs').hidden = q.role !== 'terang' || q.chapter > 0 || q.step > 2;
   for (const b of $('questGlyphs').children) b.setAttribute('aria-pressed', b.dataset.glyph === q.glyph);
   const moves = playing ? quest.moves : [];
   $('questMoves').hidden = !moves.length;
-  const kinds = moves.map(([what, label]) => `${what} ${label}`).join();
+  const badges = names && (moves.length > 2 ? names.poses : names.moves);
+  const kinds = moves.map(([what, label], i) => `${what} ${label} ${badges?.[i]}`).join();
   if ($('questMoves').dataset.kinds !== kinds) {
     $('questMoves').dataset.kinds = kinds;
-    $('questMoves').replaceChildren(...moves.map(([what, label, i]) => {
+    $('questMoves').replaceChildren(...moves.map(([what, label, i], n) => {
       const b = document.createElement('button');
       b.className = 'primary';
-      b.textContent = label;
+      if (badges) {
+        const key = document.createElement('kbd');
+        key.textContent = badges[n];
+        key.setAttribute('aria-hidden', true);
+        b.append(key);
+      }
+      b.append(label);
       b.dataset.move = what;
       b.addEventListener('click', () => quest.move(what, i));
       return b;
@@ -2351,6 +2384,7 @@ function renderQuestHint() {
   if (q?.playing && $('questHint').hidden && !q.hint && !q.done && quest.stuckFor >= q.hintAfter) renderQuest();
 }
 $('questDialog').addEventListener('close', () => {
+  questKeys.clear();
   quest.stop();
   quest.load(null);
   clearInterval(questTick);
@@ -2358,6 +2392,10 @@ $('questDialog').addEventListener('close', () => {
   questNoteTimer = null;
   if (session && socket.connected) socket.emit('quest_close', {}, () => {});
 });
+function pickGlyph(glyph) {
+  send('quest_glyph', { glyph });
+  if (quest.onStand < 0) questNote('Simbolnya siap. Sekarang berdiri di tempat lentera.');
+}
 $('questGlyphs').append(...GLYPHS.map((glyph) => {
   const b = document.createElement('button');
   const canvas = document.createElement('canvas');
@@ -2367,10 +2405,7 @@ $('questGlyphs').append(...GLYPHS.map((glyph) => {
   b.dataset.glyph = glyph;
   b.title = GLYPH_LABELS[glyph];
   b.setAttribute('aria-label', GLYPH_LABELS[glyph]);
-  b.addEventListener('click', () => {
-    send('quest_glyph', { glyph });
-    if (quest.onStand < 0) questNote('Simbolnya siap. Sekarang berdiri di tempat lentera.');
-  });
+  b.addEventListener('click', () => pickGlyph(glyph));
   return b;
 }));
 $('questHint').addEventListener('click', () => send('quest_hint', {}));
@@ -2425,6 +2460,205 @@ socket.on('quest_call', (name) => {
   toast(`${name} menunggu di balik jam dinding. Tekan Ikut ke balik jam.`, 6000);
   if ($('pingBtn').getAttribute('aria-pressed') === 'true') ping();
 });
+
+/* ---------- Stick controller, dan keyboard di petualangan ---------- */
+
+const pad = createPad();
+const padMove = { x: 0, y: 0 }; // arah jalan di ruangan
+let questStick = { x: 0, y: 0 }; // arah jalan di petualangan
+const questKeys = new Set();
+const HAS_KEYS = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+let device = HAS_KEYS ? 'keys' : null; // yang terakhir dipakai; menentukan nama tombol di layar
+let padSpot = null; // benda yang ditunjuk stick di ruangan
+let padPick = 0;
+let padMenu = false; // tombol Menu: memilih tombol di layar, bukan berjalan
+let padPlace = ''; // tempat stick bekerja sekarang, dan sejak kapan
+let padSince = 0;
+let padFocus = null; // letak tombol terakhir yang dipilih, supaya tidak hilang saat daftarnya digambar ulang
+
+function setDevice(next) {
+  if (device === next) return;
+  device = next;
+  document.body.classList.toggle('using-pad', next === 'pad');
+  if (next === 'pad') toast(`Stick terhubung. ${pad.names.a}: pakai benda, ${pad.names.menu}: pilih tombol di layar.`, 5000);
+  else {
+    padMenu = false;
+    padSpot = null;
+  }
+  renderQuest();
+}
+document.addEventListener('pointerdown', () => setDevice(HAS_KEYS ? 'keys' : null));
+
+/** Nama tombol untuk petualangan, atau null di layar sentuh. */
+function questNames() {
+  const symbols = (text) => ($('questGlyphs').hidden ? '' : `    ${text}: simbol`);
+  if (device === 'pad') {
+    const { a, b, x, y, lb, rb, menu } = pad.names;
+    return {
+      use: a, moves: [x, y], poses: [a, b, x, y],
+      help: (mirrors) => (quest.moves.length > 2 ? `Pilih gaya    ${menu}: menu` : mirrors ? `Stick: pilih cermin    ${a}: putar` : `Stick: jalan    ${a}: pakai${symbols(`${lb} ${rb}`)}    ${menu}: menu`),
+    };
+  }
+  if (device !== 'keys') return null;
+  return {
+    use: 'E', moves: ['Spasi', 'Q'], poses: ['1', '2', '3', '4'],
+    help: (mirrors) => (quest.moves.length > 2 ? 'Tekan 1-4 untuk memilih gaya' : mirrors ? 'WASD: pilih cermin    E: putar' : `WASD: jalan    E: pakai${symbols('1-4')}`),
+  };
+}
+const topDialog = () => {
+  const open = [...document.querySelectorAll('dialog[open]')];
+  return open.find((d) => d.contains(document.activeElement)) ?? open.at(-1) ?? null;
+};
+const inQuest = (dialog = topDialog()) => dialog === $('questDialog') && Boolean(quest.state?.role) && quest.state.playing && !quest.state.done;
+
+/** Tombol tindakan ke-n di bawah gambar. */
+function questMove(n) {
+  const move = quest.moves[n];
+  if (move) quest.move(move[0], move[2]);
+}
+function steerQuest() {
+  if (!quest.state) return;
+  const kx = (questKeys.has('right') ? 1 : 0) - (questKeys.has('left') ? 1 : 0);
+  const ky = (questKeys.has('down') ? 1 : 0) - (questKeys.has('up') ? 1 : 0);
+  const size = Math.max(1, Math.hypot(kx, ky));
+  quest.steer(kx / size || questStick.x, ky / size || questStick.y);
+}
+
+/** Keyboard di petualangan. Hasil: true kalau tombolnya sudah dipakai di sini. */
+function questKey(e) {
+  if (!inQuest() || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, textarea')) return false;
+  const digit = /^Digit([1-4])$/.exec(e.code)?.[1];
+  if (keyDir(e)) {
+    questKeys.add(keyDir(e));
+    document.activeElement?.blur(); // Spasi setelah ini untuk karakternya, bukan tombol yang tadi dipilih
+    if (!e.repeat) quest.nudge(keyDir(e));
+  } else if (e.code === 'Space' && !e.target.matches?.('button')) {
+    if (!e.repeat) questMove(0);
+  } else if (e.repeat) return false;
+  else if (e.code === 'KeyE') quest.use();
+  else if (e.key === 'Enter' && !e.target.matches?.('button, a')) quest.use(); // OK di remote TV
+  else if (e.code === 'KeyQ') questMove(1);
+  else if (digit && !$('questGlyphs').hidden) pickGlyph(GLYPHS[digit - 1]);
+  else if (digit && quest.moves.length > 2) questMove(digit - 1);
+  else return false;
+  e.preventDefault();
+  setDevice('keys');
+  return true;
+}
+
+/** Tombol yang bisa dipilih stick di dalam `root`. */
+function padButtons(root) {
+  return [...root.querySelectorAll('button:not(:disabled), input[type="radio"], input[type="checkbox"], a[href]')].filter((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') return false;
+    if (root !== document.body) return true; // isi dialog boleh tergulung
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+}
+const middle = (el) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+function focusPad(el) {
+  if (!el) return;
+  el.focus({ focusVisible: true });
+  padFocus = middle(el);
+}
+/** Menjaga selalu ada satu tombol terpilih, lalu pindah ke arah `way`. */
+function browseButtons(root, way) {
+  const list = padButtons(root);
+  const at = document.activeElement;
+  if (!list.includes(at) || (!padFocus && at.closest('header'))) { // baru dibuka: jangan mulai dari tombol Voice atau tutup
+    const held = root === document.body && list.find((b) => b.closest('#invite, #vote, #held'));
+    const first = held || list.find((b) => b.matches('.primary')) || list.find((b) => !b.closest('header')) || list[0];
+    const far = (b) => Math.hypot(middle(b).x - padFocus.x, middle(b).y - padFocus.y);
+    focusPad(padFocus ? list.reduce((a, b) => (far(b) < far(a) ? b : a), list[0]) : first);
+    return;
+  }
+  if (!way) return;
+  const here = middle(at);
+  const [ux, uy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[way];
+  const mine = at.getBoundingClientRect();
+  const next = list.map((el) => {
+    const m = middle(el);
+    const r = el.getBoundingClientRect();
+    const ahead = (m.x - here.x) * ux + (m.y - here.y) * uy;
+    const aside = Math.abs((m.x - here.x) * uy) + Math.abs((m.y - here.y) * ux);
+    const inLine = ux ? r.top < mine.bottom && r.bottom > mine.top : r.left < mine.right && r.right > mine.left;
+    return { el, ahead, score: ahead + (inLine ? aside * 0.3 : 1000 + aside * 2) }; // yang sebaris selalu didahulukan
+  }).filter((c) => c.ahead > 4).sort((a, b) => a.score - b.score)[0];
+  focusPad(next?.el);
+}
+
+function readPad(now) {
+  const g = session ? pad.read(now) : null;
+  Object.assign(padMove, { x: 0, y: 0 });
+  questStick = { x: 0, y: 0 };
+  if (g?.busy) setDevice('pad');
+  if (!g || device !== 'pad') {
+    padSpot = null;
+    padPlace = '';
+    steerQuest();
+    return;
+  }
+  const { move, pressed, nudge } = g;
+  const dialog = topDialog();
+  const playing = inQuest(dialog);
+  const base = playing ? 'quest' : dialog ? dialog.id : $('meeting').hidden ? 'room' : 'meeting';
+  if (padPlace.split('+')[0] !== base) padMenu = false;
+  if (pressed.menu && (playing || base === 'room')) padMenu = !padMenu;
+  const place = padMenu ? `${base}+menu` : base;
+  if (place !== padPlace) {
+    // Dari bermain langsung ke layar tamat: tekanan yang terlanjur jangan memilih tombol
+    padSince = now + (padPlace === 'quest' && !padMenu ? 900 : 0);
+    padPlace = place;
+    padPick = 0;
+    padFocus = null;
+    if (place === 'quest' || place === 'room') document.activeElement?.blur();
+    else if (place === 'quest+menu') focusPad(padButtons($('questTools'))[0]);
+  }
+  padSpot = null;
+  if (place === 'quest') {
+    questStick = move;
+    if (nudge) quest.nudge(nudge);
+    if (quest.moves.length > 2) ['a', 'b', 'x', 'y'].forEach((name, i) => { if (pressed[name]) questMove(i); });
+    else {
+      if (pressed.a) quest.use();
+      if (pressed.x) questMove(0);
+      if (pressed.y) questMove(1);
+    }
+    if ((pressed.lb || pressed.rb) && !$('questGlyphs').hidden) {
+      const i = GLYPHS.indexOf(quest.state.glyph);
+      pickGlyph(GLYPHS[(i + (pressed.lb ? (i < 0 ? 4 : 3) : 1)) % 4]);
+    }
+  } else if (place === 'room') {
+    Object.assign(padMove, move);
+    const p = me();
+    if (p?.seat) {
+      if (pressed.a) padMenu = true; // permainan di meja dan tombol barang ada di bawah layar
+      if (pressed.b || pressed.x) standUp();
+    } else if (p) {
+      const near = spotsNear(p);
+      if (pressed.rb) padPick += 1;
+      if (pressed.lb) padPick += near.length - 1;
+      if (Math.hypot(move.x, move.y)) padPick = 0;
+      padSpot = near[padPick % near.length] ?? null;
+      if (pressed.a && padSpot) useSpot(padSpot);
+      if (pressed.x) goNearestSeat();
+    }
+  } else {
+    if (pressed.b) {
+      if (padMenu) {
+        padMenu = false;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); // menu kecil ikut tertutup
+      } else dialog?.close();
+      return;
+    }
+    browseButtons(dialog ?? document.body, nudge);
+    if (pressed.a && now - padSince > 250) document.activeElement?.click();
+  }
+  steerQuest();
+}
 
 /* ---------- Papan gambar bersama ---------- */
 
@@ -2653,8 +2887,9 @@ function measure() {
   const h = vv && !zoomed ? vv.height : window.innerHeight;
   document.documentElement.style.setProperty('--app-h', `${h}px`);
   document.documentElement.style.setProperty('--app-top', `${vv && !zoomed ? vv.offsetTop : 0}px`);
-  scene.view.bottomInset = $('hud').hidden ? 0 : $('dock').offsetHeight;
-  document.documentElement.style.setProperty('--dock-h', `${$('dock').offsetHeight}px`);
+  const dock = $('dock').getBoundingClientRect().height; // sudah termasuk pembesaran di TV
+  scene.view.bottomInset = $('hud').hidden ? 0 : dock;
+  document.documentElement.style.setProperty('--dock-h', `${Math.round(dock)}px`);
   scene.resize(window.innerWidth, h);
 }
 window.addEventListener('resize', measure);
@@ -2673,6 +2908,7 @@ function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
 
+  readPad(now);
   const self = me();
   const speakers = voice.speakers(now);
   if (voice.active) setDucked([...speakers.keys()].some((id) => id !== session?.id));

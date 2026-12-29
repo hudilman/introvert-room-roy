@@ -794,6 +794,16 @@ function createLimiter() {
 
 const fail = (error, message) => ({ ok: false, error, message });
 
+/** Satu pesan yang rusak tidak boleh menjatuhkan server untuk semua ruangan. */
+function safely(event, ack, run) {
+  try {
+    run();
+  } catch (err) {
+    console.error(`Gagal memproses ${event}:`, err);
+    ack?.(fail('server_error', 'Ada yang tidak beres di server. Coba lagi ya.'));
+  }
+}
+
 /* ---------- Socket.io ---------- */
 
 io.on('connection', (socket) => {
@@ -811,12 +821,11 @@ io.on('connection', (socket) => {
       const player = room?.players.get(socket.id);
       if (!player) return ack(fail('not_in_room', 'Kamu belum masuk ruangan.'));
       if (!allow(event, perSecond, burst)) return ack(fail('rate_limited', 'Pelan-pelan ya, terlalu cepat.'));
-      ack(handler(data, player, room) ?? { ok: true });
+      safely(event, ack, () => ack(handler(data, player, room) ?? { ok: true }));
     });
   }
 
-  socket.on('join_room', (data, ack) => {
-    if (typeof ack !== 'function') return;
+  const join = (data, ack) => {
     if (!allow('join_room', 1, 6)) return ack(fail('rate_limited', 'Terlalu banyak percobaan. Tunggu sebentar.'));
     if (!data || typeof data !== 'object') return ack(fail('invalid', 'Data tidak valid.'));
 
@@ -935,6 +944,9 @@ io.on('connection', (socket) => {
       access: player.host ? { code: homes.get(code).code } : null, gifts: room.saved.gifts ?? [],
     });
     socket.to(code).emit('state', roomState(room));
+  };
+  socket.on('join_room', (data, ack) => {
+    if (typeof ack === 'function') safely('join_room', ack, () => join(data, ack));
   });
 
   onPlayer('renew_code', [0.5, 3], (_data, player, room) => {
@@ -1389,7 +1401,10 @@ io.on('connection', (socket) => {
     const story = STORIES[chapter];
     if (story) {
       if (stage >= story.last) return;
-      const result = story.act(quest, role, data, questFx(room), Date.now());
+      const { what, dir } = data;
+      if (typeof what !== 'string') return fail('invalid', 'Tidak terjadi apa-apa.');
+      const action = { what, i: Number.isInteger(data.i) ? data.i : -1, dir: typeof dir === 'string' ? dir : null };
+      const result = story.act(quest, role, action, questFx(room), Date.now());
       if (typeof result === 'string') return fail('box', result);
       if (result) {
         story.moved(quest, questFx(room), role);

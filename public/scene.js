@@ -56,6 +56,24 @@ export const GUIDE = HOTSPOTS.filter((h) => !h.gift).filter((h) => !h.seat || ['
 export const hotspotAt = (x, y) =>
   HOTSPOTS.find((h) => (!h.gift || gifts.has(h.gift)) && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) ?? null;
 
+/** Benda di sekitar pemain untuk stick controller, yang paling pas lebih dulu. */
+export function spotsNear({ x, y, dir }) {
+  const [fx, fy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir] ?? [0, 0];
+  const list = [];
+  for (const h of HOTSPOTS) {
+    if (h.gift && !gifts.has(h.gift)) continue;
+    const [cx, cy] = [h.x + h.w / 2 - x, h.y + h.h / 2 - y];
+    const side = Math.max(h.x - x, 0, x - h.x - h.w);
+    const tall = Math.max(h.y - y, 0, y - h.y - h.h);
+    const far = side * 2 + tall * 0.5;
+    if (far > 110) continue;
+    // Yang di belakang punggung belakangan. Jam dan kotak musik kecil di antara benda besar, jadi didahulukan
+    const behind = cx * fx + cy * fy < 0 ? 30 : 0;
+    list.push({ h, s: far + Math.abs(cx) * 0.15 + behind - (h.type === 'clock' ? 90 : h.gift ? 25 : 0) });
+  }
+  return list.sort((a, b) => a.s - b.s).map(({ h }) => h);
+}
+
 /* ---------- Alat bantu ---------- */
 
 function rng(seed) {
@@ -1443,7 +1461,9 @@ export function createScene(canvas) {
     view.dpr = Math.min(window.devicePixelRatio || 1, 2);
     const contain = Math.min(w / W, tallest / H);
     const cover = Math.max(w / W, tallest / H);
-    view.scale = Math.min(cover, Math.max(contain * 1.25, 0.8));
+    // Tablet dan monitor tegak: ruangannya diperbesar supaya tidak menyisakan pita kosong di bawah
+    const upright = w >= 700 && tallest > w ? (tallest / H) * 0.95 : 0;
+    view.scale = Math.min(cover, Math.max(contain * 1.25, 0.8, upright));
     // Mengisi width/height selalu mengosongkan kanvas, jadi lakukan hanya bila ukurannya berubah
     const cw = Math.round(w * view.dpr);
     const ch = Math.round(h * view.dpr);
