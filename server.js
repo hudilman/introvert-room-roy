@@ -9,6 +9,7 @@ import {
   CAT_SPEED, CAT_SPOTS, CHORDS, COLORS, EMOTES, GENDERS, HAIRS, ITEMS, ITEM_RANGE, LIMITS, MAX_PLAYERS, NOTE_COLORS, PAINT, PET_RANGE, PET_SPOTS, PLAYER_SPOT, PUZZLE, REACTIONS, SEATS, SIT_RANGE, SPAWNS, TRACKS, VOTE_MIN_PLAYERS, clampToFloor, findPath, hairFor,
 } from './public/world.js';
 import { BRICKS, MODELS, cleanBrick, currentLayer, landing } from './public/bricks-data.js';
+import { LAST, boxAct, boxMoved, boxStep, setBox } from './public/box-data.js';
 import {
   CHAPTERS, GLYPHS, MIRRORS, QUEST, ROLES, STAGES, inReach, isMirrors, onPlate, postsOf, spotOf, standOf, stepZone, traceBeam, turnerOf,
 } from './public/quest-data.js';
@@ -517,10 +518,25 @@ const HINTS = [[
   'Samakan lebarnya dulu: hitung garis yang dicapai bandul. Lalu samakan temponya sambil menghitung bareng. Kalau sudah sama, Si Gema memukul gong.',
   'Perannya terbalik. Si Gema berdiri di tempat garpu tala dan melihat gelombangnya, Si Terang memutar cermin dan tahu kristal yang benar.',
   'Seberangi jembatan besi, lalu masing-masing berdiri di satu pelat di depan pintu jam.',
+], [
+  'Yang besar menggendong yang kecil, lalu melemparnya ke rak dari tanda panah. Yang kecil menurunkan tali di ujung kanan.',
+  'Berdiri di dua cermin ungu di rak tengah, satu orang satu.',
+  'Ukuran kalian sudah bertukar. Gendong dan lempar lagi ke rak paling atas, lalu turunkan tali di ujung kiri.',
+  'Naik ke rak paling atas, lalu masing-masing berdiri di satu pelat di depan pintu.',
+  'Yang kecil berdiri di tuts di bawah rak yang ada nadanya. Yang besar menginjak tuts tepat di sebelahnya.',
+  'Injak tuts yang menyala, bergantian: yang besar, lalu yang kecil.',
+  'Berdiri di dua cermin ungu di lantai, satu orang satu.',
+  'Penumpang ada di pinggir rel. Yang besar mengarahkan rel ke sana dengan tuas, yang kecil menjalankan keretanya.',
+  'Arahkan tuas di kiri atas ke tengah, lalu yang besar menahan rel yang putus selama kereta lewat.',
 ]];
 const pick = (list) => list[randomInt(list.length)];
 /** Teka-teki berikutnya di bab 2 dan 3. Setelah yang terakhir, jembatannya turun. */
 function setStage(quest, stage) {
+  if (quest.chapter === 3) {
+    quest.big ??= 'terang';
+    setBox(quest, stage);
+    return;
+  }
   quest.stage = stage;
   if (stage >= STAGES) {
     quest.bridge = true;
@@ -589,6 +605,10 @@ const questState = (quest) => ({ ...quest, ...questLight(quest) });
 function stageView(quest, role) {
   const { chapter, stage, turns, won } = quest;
   if (!chapter) return { turns: [] };
+  if (chapter === 3) {
+    const { trip } = quest.box;
+    return { stage, spot: -1, turns, won, big: quest.big, warp: quest.warp, box: { ...quest.box, trip: trip && { ...trip, elapsed: Date.now() - trip.at } } };
+  }
   const spot = spotOf(quest);
   const view = { stage, spot, turns, won };
   if (!role || stage >= STAGES) return view;
@@ -620,6 +640,10 @@ function sendQuest(room) {
 function callQuest(room, name) {
   for (const p of room.players.values()) if (!room.questOpen.has(p.id)) io.to(p.id).emit('quest_call', name);
 }
+/** Kejadian sesaat (lompat, nada, klakson) untuk semua yang menonton petualangan. */
+const questFx = (room) => (info) => {
+  for (const id of room.questOpen) io.to(id).emit('quest_fx', info);
+};
 function closeQuest(room, id) {
   if (!room.questOpen.delete(id)) return;
   const role = roleOf(room, id);
@@ -644,11 +668,12 @@ function advanceQuest(room) {
     setStage(quest, quest.stage + 1);
   }
   const plates = [onPlate(pos.terang), onPlate(pos.gema)];
-  if (quest.bridge && plates.every((p) => p >= 0) && plates[0] !== plates[1]) {
+  const boxDone = quest.chapter === 3 && quest.stage >= LAST;
+  if (boxDone || (quest.bridge && plates.every((p) => p >= 0) && plates[0] !== plates[1])) {
     quest.done = true;
     room.saved.questDone = [...new Set([...(room.saved.questDone ?? []), quest.chapter])];
   }
-  const step = quest.chapter ? quest.stage + (quest.done ? 1 : 0) : quest.done ? 5 : quest.bridge ? 4 : quest.raised ? (pos.gema.zone === 'top' ? 3 : 2) : pos.gema.zone === 'island' ? 1 : 0;
+  const step = quest.chapter === 3 ? boxStep(quest) : quest.chapter ? quest.stage + (quest.done ? 1 : 0) : quest.done ? 5 : quest.bridge ? 4 : quest.raised ? (pos.gema.zone === 'top' ? 3 : 2) : pos.gema.zone === 'island' ? 1 : 0;
   if (step > quest.step) Object.assign(quest, { step, hints: 0, votes: [], stepAt: Date.now() }); // tidak mundur walau Si Gema berbalik
   save(room);
   sendQuest(room);
@@ -1287,6 +1312,10 @@ io.on('connection', (socket) => {
     Object.assign(me, point, { zone });
     const other = room.questSlots[role === 'terang' ? 'gema' : 'terang'];
     io.to(other).emit('quest_move', me);
+    if (quest.chapter === 3) {
+      if (boxMoved(quest, questFx(room))) advanceQuest(room);
+      return;
+    }
     if (JSON.stringify([questLight(quest), quest.ready, onPlate(me), zone, spotOf(quest)]) !== before || (quest.ready[role] && !inReach(me, QUEST.winches[role]))) advanceQuest(room);
   });
 
@@ -1299,6 +1328,16 @@ io.on('connection', (socket) => {
   onQuest('quest_act', [3, 8], (data, role, room, quest) => {
     const me = quest.pos[role];
     const { chapter, stage } = quest;
+    if (chapter === 3) {
+      if (stage >= LAST) return;
+      const result = boxAct(quest, role, data, questFx(room), Date.now());
+      if (typeof result === 'string') return fail('box', result);
+      if (result) {
+        boxMoved(quest, questFx(room));
+        advanceQuest(room);
+      }
+      return;
+    }
     if (chapter) {
       const { i } = data;
       const turner = role === turnerOf(stage);

@@ -703,7 +703,7 @@ dialog:not([open]) { transform: translateY(10px) scale(0.98); }
 #questDialog { width: min(660px, calc(100% - 16px)); max-height: calc(100dvh - 12px); padding: 8px 12px 12px; overflow-y: auto; }
 #questDialog > * { flex-shrink: 0; }
 #questDialog header h2 { flex: 1; }
-#questChapters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+#questChapters { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-top: 14px; }
 #questChapters button { display: flex; flex-direction: column; gap: 3px; align-items: center; padding: 10px 6px; line-height: 1.25; background: rgba(255, 226, 190, 0.1); border: 3px solid transparent; border-radius: 12px; }
 #questChapters button[aria-pressed="true"] { border-color: var(--amber); }
 #questChapters small { color: var(--amber); }
@@ -719,6 +719,9 @@ dialog:not([open]) { transform: translateY(10px) scale(0.98); }
 #questGlyphs button { width: 58px; height: 46px; padding: 0; background: rgba(255, 226, 190, 0.12); border: 3px solid transparent; border-radius: 12px; }
 #questGlyphs canvas { display: block; width: 32px; height: 32px; margin: auto; }
 #questGlyphs button[aria-pressed="true"] { border-color: var(--amber); }
+#questMoves { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+#questMoves[hidden] { display: none; }
+#questMoves button { flex: 0 1 180px; min-height: 46px; }
 #questStatus { min-height: 42px; margin-top: 6px; color: var(--muted); font-size: 14px; text-align: center; }
 
 /* ---------- HP ---------- */

@@ -4,7 +4,7 @@ import {
 import { GUIDE, createScene, drawAvatar, hotspotAt } from './scene.js';
 import { iconSvg } from './icons.js';
 import {
-  ping, playChord, playTrack, purr, setDucked, setEffects, setMusicAudible, setRain, setRainLevel, questSound, snap, unlockAudio, wakeAudio,
+  boxSound, ping, playChord, playTrack, purr, setDucked, setEffects, setMusicAudible, setRain, setRainLevel, questSound, snap, unlockAudio, wakeAudio,
 } from './audio.js';
 import { outside } from './weather.js';
 import { setTurnServers } from './rtc.js';
@@ -14,6 +14,7 @@ import { createCropper, createPuzzle, photoUrl, pictureOf } from './puzzle.js';
 import { BRICKS, MODELS } from './bricks-data.js';
 import { createBricks, drawModel, drawPart } from './bricks.js';
 import { CHAPTERS, ROLES } from './quest-data.js';
+import { boxGoal } from './quest-box.js';
 import { GLYPHS, createQuest, drawGlyph } from './quest.js';
 
 const $ = (id) => document.getElementById(id);
@@ -2218,6 +2219,7 @@ const quest = createQuest({
   emit(event, data, ack) { if (socket.connected) socket.emit(event, data, ack); },
   lookOf: (id) => players.get(id),
   note: (text) => questNote(text, 3500),
+  sound: boxSound,
 });
 const GLYPH_LABELS = { bulan: 'Bulan', bintang: 'Bintang', tetes: 'Tetes air', daun: 'Daun' };
 let questNoteTimer;
@@ -2234,8 +2236,9 @@ function questGoal(q) {
   const light = q.role === 'terang';
   const last = [
     'Jembatannya turun! Seberangi, lalu injak pelat di depan pintu, satu orang satu.',
-    q.chapter === 1 ? 'Roda-rodanya berputar lagi! Bab 2 selesai.' : 'Seluruh mesin jamnya hidup lagi. Kalian menamatkan semua bab ini berdua!',
+    q.chapter === 1 ? 'Roda-rodanya berputar lagi! Bab 2 selesai.' : 'Seluruh mesin jamnya hidup lagi! Bab 3 selesai. Eh, ada kotak musik di belakang sana…',
   ];
+  if (q.chapter === 3) return boxGoal(q);
   if (q.chapter === 1) {
     return [
       light ? 'Berdiri di depan sebuah roda untuk melihat simbolnya, lalu ceritakan ke temanmu.' : 'Kamu tahu simbol yang benar untuk tiap roda, tapi tidak melihat isinya sekarang. Tanya temanmu, lalu putar engkolnya.',
@@ -2271,6 +2274,20 @@ function renderQuest() {
   $('questPlay').hidden = $('questTools').hidden = !playing;
   $('questGlyphs').hidden = q.role !== 'terang' || q.chapter > 0 || q.step > 2;
   for (const b of $('questGlyphs').children) b.setAttribute('aria-pressed', b.dataset.glyph === q.glyph);
+  const moves = playing ? quest.moves : [];
+  $('questMoves').hidden = !moves.length;
+  const kinds = moves.map(([what]) => what).join();
+  if ($('questMoves').dataset.kinds !== kinds) {
+    $('questMoves').dataset.kinds = kinds;
+    $('questMoves').replaceChildren(...moves.map(([what, label]) => {
+      const b = document.createElement('button');
+      b.className = 'primary';
+      b.textContent = label;
+      b.dataset.move = what;
+      b.addEventListener('click', () => quest.move(what));
+      return b;
+    }));
+  }
   const anyRole = Object.values(q.slots).some(Boolean);
   $('questChapters').replaceChildren(...CHAPTERS.map((title, chapter) => {
     const b = document.createElement('button');
@@ -2374,6 +2391,7 @@ socket.on('quest', (state) => {
   renderQuest();
 });
 socket.on('quest_move', (pos) => quest.partnerMoved(pos));
+socket.on('quest_fx', (info) => quest.fx(info));
 socket.on('quest_bell', ({ i, good }) => {
   if (!quest.state) return;
   quest.rang(i, good);

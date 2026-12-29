@@ -1,10 +1,11 @@
 // "Di Balik Jam Dinding": peta dan aturan jalan. Dipakai bersama oleh server.js dan klien.
+import { BOX, boxZones } from './box-data.js';
 
 export const ROLES = {
   terang: { name: 'Si Terang', about: 'Membawa lentera. Bisa memunculkan jembatan cahaya dan melihat tanda yang tersembunyi.' },
   gema: { name: 'Si Gema', about: 'Membawa garpu tala. Bisa menyeberangi cahaya, membunyikan lonceng, dan melihat simbol di udara.' },
 };
-export const CHAPTERS = ['Jembatan Cahaya', 'Roda Bersimbol', 'Cermin dan Bandul'];
+export const CHAPTERS = ['Jembatan Cahaya', 'Roda Bersimbol', 'Cermin dan Bandul', 'Kotak Musik'];
 export const GLYPHS = ['bulan', 'bintang', 'tetes', 'daun'];
 
 export const QUEST = {
@@ -18,8 +19,9 @@ export const QUEST = {
     light0: { x: 215, y: 530, w: 60, h: 130 }, // jembatan cahaya: start -> island
     light1: { x: 340, y: 280, w: 60, h: 120 }, // island -> top
     bridge: { x: 620, y: 280, w: 70, h: 380 }, // jembatan besi: start -> top
+    ...BOX.zones,
   },
-  links: { light0: ['start', 'island'], light1: ['island', 'top'], bridge: ['start', 'top'] },
+  links: { light0: ['start', 'island'], light1: ['island', 'top'], bridge: ['start', 'top'], ...BOX.links },
   spawn: { terang: { x: 480, y: 790 }, gema: { x: 330, y: 790 } },
   stands: [{ x: 400, y: 745 }, { x: 545, y: 745 }], // tempat lentera; yang kedua baru muncul nanti
   bells: [{ x: 130, y: 465 }, { x: 205, y: 445 }, { x: 290, y: 465 }],
@@ -54,7 +56,8 @@ export const postsOf = (role) => QUEST.wheels.map(({ x }) => ({ x, y: QUEST.post
 
 /** Tempat yang sedang diinjak si pelihat: nomor roda (bab 2) atau 0 di sumber cahaya (bab 3); -1 = tidak ada. */
 export function spotOf(q) {
-  if (!q.chapter || q.stage >= STAGES) return -1;
+  if (q.chapter !== 1 && q.chapter !== 2) return -1;
+  if (q.stage >= STAGES) return -1;
   const role = seerOf(q.stage);
   if (q.chapter === 1) return postsOf(role).findIndex((p) => near(q.pos[role], p, 32));
   return isMirrors(q) && near(q.pos[role], QUEST.sources[role], 32) ? 0 : -1;
@@ -86,6 +89,7 @@ export function traceBeam(mirrors, stage) {
 
 /** Tempat yang boleh diinjak peran ini. `q.solid` = jembatan cahaya yang sedang padat. */
 export function openZones(q, role) {
+  if (q.chapter === 3) return boxZones(q, role);
   const open = q.chapter ? ['start', 'top'] : ['start', 'island', 'top'];
   if (role === 'gema') q.solid.forEach((on, i) => { if (on) open.push(`light${i}`); });
   if (q.bridge) open.push('bridge');

@@ -2,6 +2,8 @@
 import {
   EXITS, GLYPHS, MIRRORS, QUEST, STAGES, entryOf, inReach, isMirrors, onPlate, postsOf, route, seerOf, standOf, stepZone, traceBeam, turnerOf,
 } from './quest-data.js';
+import { BOX, LAST, keyAt, keyCenter, smallOf } from './box-data.js';
+import { SILLY, boxMoves, boxThings, drawBox } from './quest-box.js';
 import { drawAvatar } from './scene.js';
 
 const { zones: Z } = QUEST;
@@ -102,8 +104,9 @@ function ledge(c, { x, y, w, h }) {
  * @param emit(event, data, ack)  kirim ke server; ack(balasan)
  * @param lookOf(id)              penampilan pemain: { name, gender, hair, color, talk }
  * @param note(text)              pesan singkat untuk pemain
+ * @param sound(kind, i, high)    bunyi bab 4: 'key', 'step', 'boing', 'horn', 'swap', 'song'
  */
-export function createQuest({ canvas, emit, lookOf, note }) {
+export function createQuest({ canvas, emit, lookOf, note, sound }) {
   const ctx = canvas.getContext('2d');
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   let q = null; // pandangan dari server, sudah disaring sesuai peran
@@ -119,6 +122,9 @@ export function createQuest({ canvas, emit, lookOf, note }) {
   let sparks = [];
   const angles = [0, 0, 0]; // putaran roda yang sedang digambar
   let wonAt = -9999; // baru menyelesaikan satu tahap: susunannya dipamerkan sebentar
+  // Kejadian sesaat di bab 4
+  const marks = { at: 0, keys: Array(7).fill(-9999), horn: -9999, curtain: -9999, prev: 0, silly: 0, sillyUntil: 0, laugh: -9999 };
+  const inBox = () => q?.chapter === 3;
   const taps = MIRRORS.map(() => -9999);
   const showing = () => Boolean(q?.won) && performance.now() - wonAt < 1900;
   let frame = 0;
@@ -131,9 +137,11 @@ export function createQuest({ canvas, emit, lookOf, note }) {
     const fresh = !q || !next || q.role !== next.role || q.game !== next.game;
     if (fresh) wonAt = -9999;
     else if (next.chapter && next.stage > q.stage) wonAt = performance.now();
+    const before = q;
     q = next;
     at = performance.now();
     if (!q) return;
+    if (inBox()) boxLoaded(fresh ? null : before);
     for (const role of ['terang', 'gema']) {
       const p = q.pos[role];
       if (fresh || !actors[role]) actors[role] = { ...p, tx: p.x, ty: p.y, dir: 'up', walk: 0, moving: false, stride: 0, arms: {} };
@@ -146,6 +154,50 @@ export function createQuest({ canvas, emit, lookOf, note }) {
       sent = { ...q.pos[q.role], at: 0 };
     }
   }
+  /** Bab 4: server bisa memindahkan pemain (dilempar, terpental, ganti babak). */
+  function boxLoaded(before) {
+    marks.at = at;
+    if (!before || before.stage !== q.stage) marks.curtain = q.stage < LAST ? at : -9999;
+    if (!before) marks.prev = BOX.pickup[(q.box.node + 3) % 4] ?? 0;
+    if (before && before.warp !== q.warp) {
+      for (const [role, a] of Object.entries(actors)) {
+        const p = q.pos[role];
+        Object.assign(a, { x: p.x, y: p.y, tx: p.x, ty: p.y, zone: p.zone });
+      }
+      path = [];
+      after = null;
+      sent = { ...q.pos[q.role], at: 0 };
+    }
+    const trip = before?.box.trip;
+    if (trip && !q.box.trip) {
+      marks.prev = trip.branch;
+      if (trip.node < 3 && trip.branch !== BOX.pickup[trip.node]) {
+        marks.silly = trip.node;
+        marks.sillyUntil = at + 9000;
+        note(SILLY[trip.node]);
+        sound('boing');
+      }
+    }
+    if (before && q.stage === LAST && before.stage < LAST) sound('song');
+  }
+  /** Kejadian sesaat dari server. */
+  function fx({ kind, role, from, to, high, spin, i }) {
+    if (!inBox()) return;
+    const now = performance.now();
+    if (kind === 'hop' && actors[role]) {
+      actors[role].hop = { from, to, high, spin, at: now, ms: high > 100 ? 750 : 420 };
+      if (high > 100) sound('boing');
+    } else if (kind === 'note') {
+      marks.keys[i] = now;
+      sound('key', i, high);
+    } else if (kind === 'horn') {
+      marks.horn = now;
+      sound('horn');
+    } else if (kind === 'laugh') {
+      marks.laugh = now;
+      sound('boing');
+    } else if (kind === 'swap') sound('swap');
+  }
   function partnerMoved({ x, y, zone }) {
     const a = q && actors[other()];
     if (a) Object.assign(a, { tx: x, ty: y, zone });
@@ -155,14 +207,22 @@ export function createQuest({ canvas, emit, lookOf, note }) {
   }
   function celebrate() {
     if (calm.matches) return;
-    sparks = Array.from({ length: 70 }, () => ({ x: QUEST.door.x, y: QUEST.door.y, vx: (Math.random() - 0.5) * 420, vy: -Math.random() * 260, life: 1.6 + Math.random() * 1.4, color: ['#ffc877', '#ffe7a8', '#ff9c83', '#7fd0d4'][Math.floor(Math.random() * 4)] }));
+    sparks = Array.from({ length: 70 }, () => ({ ...(inBox() ? BOX.goal : QUEST.door), vx: (Math.random() - 0.5) * 420, vy: -Math.random() * 260, life: 1.6 + Math.random() * 1.4, color: ['#ffc877', '#ffe7a8', '#ff9c83', '#7fd0d4'][Math.floor(Math.random() * 4)] }));
   }
 
   function go(target, then = null) {
     const p = mine();
     if (!p || !q.playing) return;
+    if (inBox() && q.stage === 1 && p.zone !== 'b0') { // turun dari rak kecil
+      act('down')();
+      return;
+    }
     const next = route(q, q.role, p, p.zone, target);
     if (!next) {
+      if (inBox()) {
+        if (q.stage < LAST) note(q.stage === 2 ? 'Kamu masinisnya. Tekan Jalan! untuk berangkat.' : q.box.carry && q.role !== q.big ? 'Kamu lagi digendong. Tekan Gelitik kalau mau turun.' : 'Belum bisa ke sana. Kalian perlu saling bantu naik.');
+        return;
+      }
       note(q.chapter ? 'Belum ada jalan ke sana. Selesaikan dulu mesin di tengah.' : q.role === 'gema' ? 'Belum ada jalan ke sana. Temanmu bisa memunculkan jembatan cahaya.' : 'Belum ada jalan ke sana. Jembatan cahaya terlalu tipis untukmu dan lenteramu.');
       return;
     }
@@ -175,6 +235,7 @@ export function createQuest({ canvas, emit, lookOf, note }) {
   function things() {
     if (!q) return [];
     const list = [];
+    if (inBox()) return mine() ? boxThings(q, mine()).map((b) => ({ ...b, then: b.act ? act(...b.act) : null })) : list;
     if (q.chapter) {
       if (showing()) return list;
       const { stage, role } = q;
@@ -204,13 +265,54 @@ export function createQuest({ canvas, emit, lookOf, note }) {
     const x = ((e.clientX - r.left) / r.width) * QUEST.w;
     const y = ((e.clientY - r.top) / r.height) * QUEST.h;
     const hit = things().map((t) => ({ t, d: Math.hypot(t.x - x, t.y - (t.remote ? 0 : 14) - y) })).filter(({ t, d }) => d < (t.remote ? 56 : 44)).sort((a, b) => a.d - b.d)[0]?.t;
-    if (hit?.remote) {
+    if (!hit && inBox() && q.stage === 1 && mine().zone === 'b0' && y >= 490 && y <= BOX.keysBottom) {
+      const key = keyAt({ x, y, zone: 'b0' });
+      go(keyCenter(key), act('key', key));
+    } else if (hit?.remote) {
       if (q.playing) hit.remote();
     } else if (hit) go(hit.to ?? hit, hit.then);
     else go({ x, y });
   });
 
+  /** Tombol tindakan di bab 4. */
+  function move(what) {
+    const p = mine();
+    if (!p || !q.playing || !inBox()) return;
+    const mate = actors[other()];
+    const run = () => emit('quest_act', { what, dir: p.dir }, (res) => { if (!res.ok) note(res.message); });
+    if (what === 'lift' && p.zone === mate.zone && Math.hypot(p.x - mate.x, p.y - mate.y) > 90) go({ x: mate.x, y: mate.y }, run);
+    else run();
+  }
+
+  let arriveAt = 0;
+  function updateBox(dt, now) {
+    const { box, big, role } = q;
+    const small = smallOf(q);
+    if (box.carry && actors[small]) {
+      const { x, y, zone, dir } = actors[big];
+      Object.assign(actors[small], { x, y, tx: x, ty: y, zone, dir, moving: false });
+      if (role === small) {
+        path = [];
+        sent = { x, y, at: now };
+      }
+    }
+    for (const [r, a] of Object.entries(actors)) {
+      a.size = a.size === undefined ? (r === big ? 1.2 : 0.55) : a.size + ((r === big ? 1.2 : 0.55) - a.size) * Math.min(1, dt * 5);
+      const key = q.stage === 1 ? keyAt(a) : -1;
+      if (key >= 0 && key !== a.key && a.moving) {
+        marks.keys[key] = now;
+        sound('step', key, r !== big);
+      }
+      a.key = key;
+    }
+    if (box.trip && role === small && box.trip.elapsed + now - at >= BOX.tripMs && now - arriveAt > 700) {
+      arriveAt = now;
+      act('arrive')();
+    }
+  }
+
   function update(dt, now) {
+    if (inBox()) updateBox(dt, now);
     const p = mine();
     if (p && q.playing) {
       let left = SPEED * dt;
@@ -280,6 +382,35 @@ export function createQuest({ canvas, emit, lookOf, note }) {
   }
 
   function drawWorld(c, now) {
+    if (inBox()) {
+      drawBox(c, {
+        q, actors, now, t: now / 1000, marks, rect, disc, glow, ledge, tag, w: QUEST.w, h: QUEST.h,
+        hero: (role, pose) => drawHero(c, role, now / 1000, { ...boxPose(role, now), ...pose }),
+      });
+      if (now - marks.curtain > 1100) drawTags(c);
+    } else drawClock(c, now);
+    for (const s of sparks) {
+      c.globalAlpha = Math.min(1, s.life);
+      disc(c, s.x, s.y, 5, 5, s.color);
+    }
+    c.globalAlpha = 1;
+  }
+  /** Ukuran, gendongan, dan lompatan di bab 4. */
+  function boxPose(role, now) {
+    const a = actors[role];
+    const pose = { scale: a.size ?? 1, lift: 0, spin: 0 };
+    if (q.box.carry && role !== q.big) Object.assign(pose, { lift: 96, noLabel: true });
+    if (a.hop) {
+      const { from, to, high, spin, at: start, ms } = a.hop;
+      const k = (now - start) / ms;
+      if (k >= 1) a.hop = null;
+      else Object.assign(pose, { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, lift: Math.sin(k * Math.PI) * high, spin: calm.matches ? 0 : spin * k * TAU });
+    }
+    if (role === q.big && now - marks.laugh < 900) pose.spin = Math.sin(now / 50) * 0.08;
+    return pose;
+  }
+
+  function drawClock(c, now) {
     const t = now / 1000;
     const g = c.createLinearGradient(0, 0, 0, QUEST.h);
     g.addColorStop(0, '#3b2a45');
@@ -365,6 +496,9 @@ export function createQuest({ canvas, emit, lookOf, note }) {
       drawGlyph(c, sign, z.x + z.w / 2, y, 25, '#c9f6f4');
     });
 
+    drawTags(c);
+  }
+  function drawTags(c) {
     if (q.playing) {
       const p = mine();
       for (const thing of things()) {
@@ -374,11 +508,6 @@ export function createQuest({ canvas, emit, lookOf, note }) {
         tag(c, thing.label, thing.x, below ? thing.y + 22 + textSize : thing.y - 62 - textSize, close);
       }
     }
-    for (const s of sparks) {
-      c.globalAlpha = Math.min(1, s.life);
-      disc(c, s.x, s.y, 5, 5, s.color);
-    }
-    c.globalAlpha = 1;
   }
 
   /** Benda-benda bab 1. */
@@ -598,14 +727,22 @@ export function createQuest({ canvas, emit, lookOf, note }) {
     });
   }
 
-  function drawHero(c, role, t) {
-    const a = actors[role];
+  function drawHero(c, role, t, { x, y, scale = 0.82, lift = 0, spin = 0, noLabel = false } = {}) {
+    const a = { ...actors[role] };
+    a.x = x ?? a.x;
+    a.y = y ?? a.y;
     const look = q.slots[role] && lookOf(q.slots[role].id);
     if (!look) return;
     if (role === 'terang') glow(c, a.x, a.y - 30, 115, '255,205,120', 0.4);
     c.save();
-    c.translate(a.x, a.y);
-    c.scale(0.82, 0.82);
+    if (lift) disc(c, a.x, a.y, 22 * scale, 9 * scale, 'rgba(20,10,20,.3)');
+    c.translate(a.x, a.y - lift);
+    if (spin) {
+      c.translate(0, -40 * scale);
+      c.rotate(spin);
+      c.translate(0, 40 * scale);
+    }
+    c.scale(scale, scale);
     drawAvatar(c, {
       ...look, id: undefined, dir: a.dir, walk: a.walk, stride: a.stride, moving: a.moving, arms: a.arms,
       seat: null, item: null, channel: null, vrMove: null, petting: false, itemMoving: false, emote: null,
@@ -632,6 +769,7 @@ export function createQuest({ canvas, emit, lookOf, note }) {
       c.stroke();
     }
     c.restore();
+    if (noLabel) return;
     const label = role === q.role ? 'Kamu' : look.name;
     const size = textSize * 0.9;
     c.font = `700 ${size}px ${FONT}`;
@@ -662,7 +800,8 @@ export function createQuest({ canvas, emit, lookOf, note }) {
   }
 
   return {
-    load, partnerMoved, rang, celebrate,
+    load, partnerMoved, rang, celebrate, fx, move,
+    get moves() { return inBox() && q.playing ? boxMoves(q) : []; },
     start() {
       cancelAnimationFrame(frame);
       last = performance.now();
