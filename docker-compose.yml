@@ -10,6 +10,7 @@ services:
       ROOM_PASSWORD: ${ROOM_PASSWORD:-}
       MAX_ROOMS: ${MAX_ROOMS:-200}
       ROOMS_PER_DAY: ${ROOMS_PER_DAY:-10}
+      CAT_MEAL_MINUTES: ${CAT_MEAL_MINUTES:-180}
       TURN_HOST: ${TURN_HOST:?Isi TURN_HOST di file .env dengan IP publik VPS}
       TURN_SECRET: ${TURN_SECRET:?Isi TURN_SECRET di file .env}
       TURN_UDP_PORT: ${TURN_UDP_PORT:-3478}

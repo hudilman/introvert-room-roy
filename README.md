@@ -53,12 +53,34 @@ Yang perlu diketahui:
 | Seri 3D "Rumah Pukul 11.11" | Klik jam dinding, lalu Rumah Pukul 11.11 | Sama |
 | Main dengan stick (Xbox, PlayStation, dan sejenisnya) | Analog kiri atau D-pad untuk jalan, tombol bawah (A / ✕) untuk memakai benda yang menyala. Saat duduk, arah memilih permainan dan tombol kanan (B / ○) untuk berdiri; saat membawa barang, D-pad memilih tombolnya. Tombol Menu / Options untuk memilih tombol di layar | Sama, kalau stick-nya tersambung ke HP |
 | Keyboard di petualangan | WASD / panah untuk jalan, `E` pakai benda, `Spasi` dan `Q` tindakan, `1`-`4` simbol atau gaya dansa | - |
+| Fitur berdua (pasangan, surat, titipan, dan lainnya) | Tombol Kita, atau klik orangnya | Sama |
 | Ganti gaya rambut | Tombol Gaya | Ikon gunting |
 | Pindah ruangan | Tombol Meeting / Utama di kiri atas; Meeting langsung memakai voice | Sama |
 | Voice chat di ruang utama | Tombol Voice untuk mendengar, lalu Bicara untuk menyalakan mikrofon | Sama |
 | Share layar | Tombol Share layar di ruang meeting | Android: Bagikan foto, karena browsernya belum bisa share layar |
 
 Klik kucing: avatar berjalan mendekat, lalu mengelusnya. Elus 5 kali beruntun (boleh bergantian) supaya ia berguling. Efek suara (dengkur dan gitar) bisa dimatikan lewat tombol suara. Tombol `?` menunjukkan semua benda yang bisa diklik.
+
+## Kita berdua
+
+Tekan **Kita**, pilih orangnya, lalu tunggu persetujuannya. Satu ruangan punya satu pasangan.
+
+| Fitur | Cara memakai |
+| --- | --- |
+| Gandengan, peluk, dansa | Klik orangnya, lalu pilih. Bisa dengan siapa saja, dan selalu perlu disetujui. Bersandar muncul saat duduk berdua di sofa |
+| Pertanyaan malam ini | Satu pertanyaan per hari. Jawaban baru terbuka setelah keduanya menjawab, lalu tersimpan di buku harian |
+| Surat bersegel | Klik rak surat di bawah jendela. Isinya baru dikirim ke penerima pada tanggal yang dipilih |
+| Titip sesuatu | Kopi, bunga, atau pelukan untuk yang sedang tidak ada, menunggu di meja bawah jendela |
+| Hari spesial | Klik kalender. Ruangan berhias sendiri pada harinya |
+| Melihat bintang | Klik jendela. Tiap kenangan menjadi satu bintang di rasi kalian |
+| Bioskop sofa | Tempel tautan YouTube. Putar, jeda, dan geser berlaku untuk semua yang ikut menonton |
+| Kucing | Klik mangkuknya untuk memberi makan. Ia tumbuh, bisa dinamai dan didandani, dan lebih sering mendekati yang paling menyayanginya |
+
+- Pasangan dikenali dari perangkat, bukan dari nama. Untuk memakai perangkat lain, masuk dari sana, tekan Kita, lalu minta persetujuan dari perangkat yang sudah tersambung.
+- Surat, jawaban, dan isi bintang tidak dikirim ke orang lain di ruangan. Di server semuanya tersimpan sebagai teks biasa di `data/rooms.json`, jadi pengelola server bisa membacanya.
+- Mengakhiri pasangan menghapus semua surat, jawaban, titipan, dan kenangan.
+- Bioskop memuat pemutar dari YouTube di tiap perangkat, jadi YouTube melihat alamat IP penonton. Video yang pemiliknya melarang diputar di situs lain tidak bisa ditonton di sini.
+- Kucing mau makan lagi setelah 3 jam (`CAT_MEAL_MINUTES`).
 
 ## Rumah Pukul 11.11 (seri 3D untuk berdua)
 
@@ -95,6 +117,13 @@ public/quest-box.js    Bab 4 "Kotak Musik" (gambar)
 public/box-data.js     Aturan bab 4 (dipakai server & klien)
 public/quest-yarn.js   Bab 5 "Dunia Benang" (gambar)
 public/yarn-data.js    Aturan bab 5 (dipakai server & klien)
+couple-server.js       Fitur berdua: pasangan, surat, titipan, atap, bioskop, kucing
+pertanyaan.js          Daftar pertanyaan malam ini (tambahkan hanya di akhir)
+public/us.js           Halaman "Kita berdua", ajakan, dan gestur
+public/us-data.js      Batas & aturannya (dipakai server & klien)
+public/scene-us.js     Gambar meja surat, titipan, hiasan, dan aksesori kucing
+public/roof.js         Atap dan rasi bintang
+public/film.js         Bioskop sofa
 saga-server.js         Seri 3D: peran, progres, dan pengecekan tindakan
 public/saga/ep1-5.js   Isi tiap episode: ruangan, teka-teki, cerita
 public/saga/engine.js  Aturan dunia 3D (dipakai server & klien)
