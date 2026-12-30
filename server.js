@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 import express from 'express';
 import { Server } from 'socket.io';
 import {
-  CAT_SPEED, CAT_SPOTS, CHORDS, COLORS, EMOTES, GENDERS, HAIRS, ITEMS, ITEM_RANGE, LIMITS, MAX_PLAYERS, NOTE_COLORS, PAINT, PET_RANGE, PET_SPOTS, PLAYER_SPOT, PUZZLE, REACTIONS, SEATS, SIT_RANGE, SPAWNS, TRACKS, VOTE_MIN_PLAYERS, clampToFloor, findPath, hairFor,
+  BOWL, CAT_SPEED, CAT_SPOTS, CHORDS, COLORS, EMOTES, GENDERS, HAIRS, ITEMS, ITEM_RANGE, LIMITS, MAX_PLAYERS, NOTE_COLORS, PAINT, PET_RANGE, PET_SPOTS, PLAYER_SPOT, PUZZLE, REACTIONS, SEATS, SIT_RANGE, SPAWNS, TRACKS, VOTE_MIN_PLAYERS, clampToFloor, findPath, hairFor,
 } from './public/world.js';
 import { BRICKS, MODELS, cleanBrick, currentLayer, landing } from './public/bricks-data.js';
 import { LAST, boxAct, boxMoved, boxStep, setBox } from './public/box-data.js';
@@ -17,6 +17,7 @@ import {
 } from './public/quest-data.js';
 import { censor } from './kata-kasar.js';
 import { attachSaga } from './saga-server.js';
+import { attachCouple, whoIs } from './couple-server.js';
 
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 64;
@@ -42,6 +43,7 @@ const VOTE_MS = (Number(process.env.VOTE_SECONDS) || 45) * 1000;
 const VOTE_PAUSE = 3 * 60_000; // jeda sebelum orang yang sama bisa divoting lagi
 const BAN_MS = 15 * 60_000;
 const HINT_MS = (Number(process.env.HINT_SECONDS) || 120) * 1000; // petualangan: petunjuk ditawarkan setelah selama ini
+const MEAL_MS = minutes(process.env.CAT_MEAL_MINUTES, 180); // jeda sampai kucing mau makan lagi
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 // Server TURN (coturn): perantara suara & layar saat dua browser tidak bisa tersambung langsung.
 const TURN_HOST = process.env.TURN_HOST ?? '';
@@ -235,7 +237,7 @@ try {
   }
 }
 
-const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest || s.saga || s.gifts?.length);
+const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest || s.saga || s.gifts?.length || s.couple || s.cat || s.films?.length);
 
 let saveTimer = null;
 function writeSaved() {
@@ -272,8 +274,8 @@ function cleanText(value, max) {
   return censor(Array.from(text).slice(0, max).join('').trim());
 }
 
-const publicPlayer = ({ id, name, gender, hair, color, seat, item, voice, channel, sharing, x, y, dir }) => ({
-  id, name, gender, hair, color, seat, item, voice, channel, sharing, x, y, dir,
+const publicPlayer = ({ id, name, gender, hair, color, seat, item, voice, channel, sharing, x, y, dir, mate, touch }) => ({
+  id, name, gender, hair, color, seat, item, voice, channel, sharing, x, y, dir, mate, touch,
 });
 
 const VOICE_CHANNELS = ['santai', 'meeting'];
@@ -350,6 +352,7 @@ function removePlayer(socket) {
     clearTimeout(room.music?.handle);
     clearTimeout(room.vote?.handle);
     clearTimeout(room.invite?.handle);
+    couple.close(room);
     rooms.delete(room.code);
     if (!hasContent(room.saved)) savedRooms.delete(room.code);
   } else broadcastState(room);
@@ -369,14 +372,17 @@ function scheduleCat(room, factor = 0.6 + Math.random() * 0.8) {
   room.cat.handle = setTimeout(() => moveCat(room), CAT_SECONDS * 1000 * factor);
 }
 
-function moveCat(room) {
+/** `to` = tempat yang dituju; tanpa itu kucing memilih sendiri. */
+function moveCat(room, to = null) {
   const { cat } = room;
-  if (Date.now() - cat.at < 8000) return scheduleCat(room, 0.2); // sedang dielus, jangan pergi dulu
+  if (cat.spot === to) return;
+  if (to === null && Date.now() - cat.at < 8000) return scheduleCat(room, 0.2); // sedang dielus, jangan pergi dulu
   const seated = new Set([...room.players.values()].filter((p) => p.seat).map((p) => SEATS[p.seat].kind));
-  const others = CAT_SPOTS.map((_, i) => i).filter((i) => i !== cat.spot);
+  const others = CAT_SPOTS.map((_, i) => i).filter((i) => i !== cat.spot && CAT_SPOTS[i] !== BOWL);
   const cozy = others.filter((i) => seated.has(CAT_SPOTS[i].kind));
   const pool = cozy.length && Math.random() < 0.75 ? cozy : others;
-  const next = pool[Math.floor(Math.random() * pool.length)];
+  const wanted = Math.random() < 0.6 ? couple.catWants(room, others) : null; // menyusul orang kesayangannya
+  const next = to ?? wanted ?? pool[Math.floor(Math.random() * pool.length)];
   const from = CAT_SPOTS[cat.spot];
   const { x, y } = CAT_SPOTS[next];
   const points = [{ x: from.x, y: from.y }, ...findPath(from, { x, y }), { x, y }];
@@ -385,7 +391,7 @@ function moveCat(room) {
   Object.assign(cat, { spot: next, path: points, duration: (length / CAT_SPEED) * 1000, combo: 0 });
   cat.arrivesAt = Date.now() + cat.duration;
   io.to(room.code).emit('cat', catInfo(room));
-  scheduleCat(room);
+  scheduleCat(room, to === null ? undefined : 0.35);
 }
 
 /* ---------- Musik bersama ---------- */
@@ -516,6 +522,7 @@ function syncGame(room) {
   }
   for (const id of room.questOpen) if (!room.players.has(id)) closeQuest(room, id);
   saga.sync(room);
+  couple.sync(room);
 }
 
 /* ---------- Petualangan "Di Balik Jam Dinding" ---------- */
@@ -828,6 +835,18 @@ function safely(event, ack, run) {
 
 const saga = attachSaga({ io, save, fail, hintMs: HINT_MS, onEnd: (room) => giveGift(room, 'clock') });
 
+/* ---------- Kita berdua ---------- */
+
+const couple = attachCouple({
+  io, save, fail, cleanText, broadcast: broadcastState, moveCat, startTrack, mealMs: MEAL_MS,
+});
+/** Surat yang waktunya tiba dan hari yang berganti muncul tanpa perlu masuk ulang. */
+setInterval(() => {
+  for (const room of rooms.values()) {
+    if (room.saved.couple || room.saved.cat) safely('us_tick', null, () => couple.tick(room));
+  }
+}, 15_000).unref();
+
 /* ---------- Socket.io ---------- */
 
 io.on('connection', (socket) => {
@@ -941,6 +960,9 @@ io.on('connection', (socket) => {
       token: token || socket.id,
       ip,
       host: data.mode !== 'guest', // boleh melihat kode undangan & mengganti kata sandi
+      who: whoIs(data.device, token || socket.id), // penanda perangkat, tetap sama setelah browser ditutup
+      mate: null, // 0 | 1 kalau termasuk pasangan di ruangan ini
+      touch: null, // gestur berdua yang sedang berjalan
       author: digest(token || socket.id).toString('hex').slice(0, 8), // penanda goresan, tanpa membocorkan token
       spawn,
       name,
@@ -965,7 +987,7 @@ io.on('connection', (socket) => {
       history: room.history.slice(-LIMITS.history).map((m) => publicMessage(room, m)), vote: voteInfo(room, player),
       notes: room.saved.notes, strokes: room.saved.strokes,
       cat: catInfo(room), music: musicInfo(room), game: room.game,
-      access: player.host ? { code: homes.get(code).code } : null, gifts: room.saved.gifts ?? [],
+      access: player.host ? { code: homes.get(code).code } : null, gifts: room.saved.gifts ?? [], us: couple.welcome(room, player),
     });
     socket.to(code).emit('state', roomState(room));
   };
@@ -995,9 +1017,12 @@ io.on('connection', (socket) => {
 
   onPlayer('move', [30, 40], (data, player, room) => {
     if (player.seat || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
+    if (!couple.mayMove(room, player)) return;
     Object.assign(player, clampToFloor(data.x, data.y));
     if (['up', 'down', 'left', 'right'].includes(data.dir)) player.dir = data.dir;
     socket.to(room.code).emit('move', { id: player.id, x: player.x, y: player.y, dir: player.dir });
+    const tail = couple.drag(room, player); // yang digandeng ikut
+    if (tail) socket.to(room.code).emit('move', { id: tail.id, x: tail.x, y: tail.y, dir: tail.dir });
   });
 
   onPlayer('sit', [4, 8], (data, player, room) => {
@@ -1579,6 +1604,7 @@ io.on('connection', (socket) => {
   });
 
   saga.register(onPlayer);
+  couple.register(onPlayer);
 
   onPlayer('pet_cat', [5, 10], (_data, player, room) => {
     const near = (s) => Math.hypot(player.x - s.x, player.y - s.y);
@@ -1595,6 +1621,7 @@ io.on('connection', (socket) => {
     const roll = cat.combo >= CAT_COMBO;
     if (roll) cat.combo = 0;
     io.to(room.code).emit('pet_cat', { id: player.id, spot, roll });
+    couple.petted(room, player);
   });
 
   socket.on('disconnect', () => removePlayer(socket));

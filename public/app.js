@@ -1,7 +1,9 @@
 import {
   CHORDS, COLORS, EMOTES, GENDERS, H, HAIRS, ITEMS, ITEM_MS, LIMITS, MAX_PLAYERS, NOTE_COLORS, PAINT, PET_SPOTS, PLAYER_SPOT, PUZZLE, REACTIONS, SEATS, SIP_MS, TRACKS, VOTE_MIN_PLAYERS, VR_MS, W, findPath, hairFor, isBlocked,
 } from './world.js';
-import { GUIDE, createScene, drawAvatar, hotspotAt, setGifts, spotsNear } from './scene.js';
+import { GUIDE, createScene, drawAvatar, hotspotAt, personAt, setGifts, spotsNear } from './scene.js';
+import { leash } from './us-data.js';
+import { createUs } from './us.js';
 import { createPad } from './gamepad.js';
 import { iconSvg } from './icons.js';
 import {
@@ -55,6 +57,7 @@ let path = [];
 let targetSeat = null;
 let targetItem = null; // { name, next }
 let targetVinyl = false;
+let targetUse = null; // yang dijalankan begitu sampai di tempat yang dituju
 let targetPet = null; // titik di dekat kucing yang sedang dituju
 let seatRequest = false; // menunggu jawaban server untuk sit/stand
 let lastSent = { x: 0, y: 0, dir: '', at: 0 };
@@ -87,6 +90,13 @@ if (!token) {
   store.set('sessionStorage', 'ir-token', token);
 }
 
+// Penanda perangkat yang tetap: dari sini server tahu siapa pasangannya siapa, juga setelah browser ditutup.
+let deviceKey = store.get('localStorage', 'ir-device');
+if (!deviceKey) {
+  deviceKey = randomString(32);
+  store.set('localStorage', 'ir-device', deviceKey);
+}
+
 /* ---------- Toast ---------- */
 
 let toastTimer;
@@ -95,6 +105,9 @@ function toast(text, ms = 2600) {
   if ($('bricksDialog').open) bricksNote(text, ms);
   if ($('questDialog').open) questNote(text, ms);
   if ($('sagaDialog').open) saga?.say(text, ms);
+  if ($('usDialog').open) us.tell(text, ms);
+  if ($('roofDialog').open) us.roof.tell(text, ms);
+  if ($('filmDialog').open) us.film.tell(text, ms);
   $('toast').textContent = text;
   $('toast').classList.add('show');
   clearTimeout(toastTimer);
@@ -290,7 +303,7 @@ $('joinForm').addEventListener('submit', (e) => {
 function join(profile) {
   $('joinBtn').disabled = true;
   if (!socket.active) socket.connect(); // yang sedang menyambung jangan disambung dua kali, nanti malah diputus
-  const payload = { ...profile, token };
+  const payload = { ...profile, token, device: deviceKey };
   socket.timeout(8000).emit('join_room', payload, (err, res) => {
     $('joinBtn').disabled = false;
     if (res?.error === 'color_taken') {
@@ -334,6 +347,7 @@ function join(profile) {
     setGame(res.game);
     setVote(res.vote);
     redrawPaint(res.strokes);
+    us.load(res.us);
     applyState(res.state, true);
     $('offline').hidden = true;
     setAccess(res.access);
@@ -344,6 +358,7 @@ function join(profile) {
     for (const m of res.history) logMessage(m);
     if (firstTime) setUnread(0);
     else saga?.resume();
+    us.greet(res.us.news, !firstTime);
   });
 }
 
@@ -389,6 +404,7 @@ function leaveRoom(message = '') {
   setVote(null);
   setReply(null);
   setMissed(0);
+  us.reset();
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
   $('chatInput').value = '';
   $('offline').hidden = true;
@@ -426,6 +442,15 @@ function applyState(state, silent = false) {
       addLog(null, `${text}.`);
       toast(text);
     }
+    if (JSON.stringify(p.touch) !== JSON.stringify(p.touch && data.touch ? { ...data.touch, since: p.touch.since } : data.touch)) {
+      const began = data.touch && (p.touch?.with !== data.touch.with || p.touch?.kind !== data.touch.kind);
+      p.touch = data.touch && { ...data.touch, since: performance.now() };
+      if (began && !data.seat && !p.seat) { // meluncur ke posisi berdua
+        if (isMe) stopMoving();
+        Object.assign(p, { tx: data.x, ty: data.y, dir: data.dir });
+      }
+    }
+    p.mate = data.mate;
     Object.assign(p, { hair: data.hair, voice: data.voice, channel: data.channel, sharing: data.sharing });
     if (p.item !== data.item) {
       p.itemMove = { item: data.item ?? p.item, taking: Boolean(data.item), at: performance.now() };
@@ -459,7 +484,8 @@ socket.on('state', (state) => session && applyState(state));
 
 socket.on('move', ({ id, x, y, dir }) => {
   const p = players.get(id);
-  if (p && !p.seat) Object.assign(p, { tx: x, ty: y, dir });
+  if (!p || p.seat || (id === session?.id && p.moving && (path.length || keys.size))) return; // kita sendiri yang sedang memimpin
+  Object.assign(p, { tx: x, ty: y, dir });
 });
 
 /** Catat pesan sekali saja, walau datang lagi lewat riwayat setelah menyambung ulang. */
@@ -772,7 +798,7 @@ function renderVoice() {
   $('voiceMute').disabled = voiceStarting;
   $('voiceMute').setAttribute('aria-pressed', voice.muted && !voice.listening);
   label('voiceLeave', 'hangup', 'Keluar voice');
-  for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice', 'sagaVoice']) {
+  for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice', 'sagaVoice', 'roofVoice', 'filmVoice']) {
     if (!voice.active) label(id, 'mic', 'Voice', 'Gabung voice chat');
     else label(id, voice.listening || voice.muted ? 'micOff' : 'mic', voice.listening ? 'Bicara' : voice.muted ? 'Mikrofon mati' : 'Mikrofon nyala');
     $(id).disabled = voiceStarting;
@@ -871,6 +897,17 @@ function renderVoiceList() {
 }
 
 /** Peserta meeting digambar setengah badan, dengan gerak mulut yang sama seperti di ruangan. */
+const us = createUs({
+  $, socket, send, toast, openDialog, confirmTwice, players, me, others, goTo, stand: standUp, scene, log: (text) => addLog(null, text),
+  updateDock: () => session && updateDock(), isHost: () => isHost, device: () => device,
+  ping: () => $('pingBtn').getAttribute('aria-pressed') === 'true' && ping(),
+  sound: (kind) => (kind === 'soft' ? boxSound('step', 2) : questSound(kind)),
+  hush(on) {
+    filmOn = on;
+    setMusicAudible(!on && $('musicBtn').getAttribute('aria-pressed') === 'true');
+  },
+});
+
 function drawMeeting(now) {
   if ($('meeting').hidden) return;
   for (const [id, c] of meetingTiles) {
@@ -928,7 +965,7 @@ $('voiceMute').addEventListener('click', () => {
   renderVoice();
   announceVoice();
 });
-for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice', 'sagaVoice']) $(id).addEventListener('click', () => (voice.active ? $('voiceMute').click() : enterVoice('santai')));
+for (const id of ['puzzleVoice', 'bricksVoice', 'questVoice', 'sagaVoice', 'roofVoice', 'filmVoice']) $(id).addEventListener('click', () => (voice.active ? $('voiceMute').click() : enterVoice('santai')));
 $('voiceLeave').addEventListener('click', leaveVoice);
 if (matchMedia('(max-width: 700px), (max-height: 480px)').matches) $('voiceList').open = false; // di HP dilipat dulu
 renderVoice();
@@ -942,6 +979,7 @@ function stopMoving() {
   targetPet = null;
   targetItem = null;
   targetVinyl = false;
+  targetUse = null;
 }
 
 function sendMove(p, now) {
@@ -1043,6 +1081,14 @@ function arriveAtVinyl(p) {
   openDialog('vinylDialog');
 }
 
+/** Jalan ke satu titik, lalu jalankan `run`. */
+function goTo(spot, run) {
+  const p = me();
+  if (!p) return;
+  walkTo(spot.x, spot.y);
+  if (!p.seat) targetUse = run;
+}
+
 function goPet() {
   const p = me();
   if (!p || targetPet) return; // sudah di jalan menuju kucing
@@ -1098,6 +1144,18 @@ function updateMe(p, dt, now) {
   const kx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0) + padMove.x;
   const ky = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0) + padMove.y;
 
+  if (p.touch && p.touch.kind !== 'lean') {
+    if (!kx && !ky && !path.length) { // diam: ikut ditarik, atau tetap berpelukan
+      updateFriend(p, dt);
+      lastSent = { x: p.x, y: p.y, dir: p.dir, at: now };
+      return;
+    }
+    if (p.touch.kind !== 'hold') { // melangkah berarti selesai
+      const other = players.get(p.touch.with);
+      if (other) other.touch = null;
+      p.touch = null;
+    }
+  }
   if (kx || ky) {
     if (p.seat && !standUp()) return;
     stopMoving();
@@ -1125,6 +1183,21 @@ function updateMe(p, dt, now) {
       }
     }
     p.moving = true;
+  }
+  if (p.touch?.kind === 'hold') {
+    // Yang digandeng langsung ikut di layar sendiri, tanpa menunggu server
+    Object.assign(p, { tx: p.x, ty: p.y });
+    const tail = players.get(p.touch.with);
+    if (tail && !tail.seat) {
+      const next = leash(p, { x: tail.tx, y: tail.ty });
+      if (next.x !== tail.tx || next.y !== tail.ty) Object.assign(tail, { tx: next.x, ty: next.y, dir: p.dir });
+    }
+  }
+  if (!path.length && targetUse) {
+    const run = targetUse;
+    targetUse = null;
+    sendMove(p, now);
+    run();
   }
   if (!path.length && targetSeat) arriveAtSeat(p);
   if (!path.length && targetPet) arriveAtCat(p);
@@ -1205,10 +1278,13 @@ $('room').addEventListener('click', (e) => {
   document.activeElement?.blur();
   const pos = scene.toWorld(e.offsetX, e.offsetY);
   const spot = hotspotAt(pos.x, pos.y);
-  const walks = !spot || ['item', 'vinyl', 'cat', 'seat'].includes(spot.type) || (spot.type === 'table' && !game);
+  const person = !spot || spot.type === 'seat' ? personAt(others(), pos.x, pos.y) : null;
+  if (person) return us.touchMenu(person);
+  const walks = !spot || ['item', 'vinyl', 'cat', 'seat', 'bowl'].includes(spot.type) || (spot.type === 'table' && !game);
   if (walks && typing && me()?.seat) return;
   if (spot) useSpot(spot);
   else walkTo(pos.x, pos.y);
+  return undefined;
 });
 
 /** Pakai satu benda di ruangan, lewat klik, tap, atau stick. */
@@ -1217,6 +1293,11 @@ function useSpot(spot) {
   else if (spot.type === 'easel') openDialog('paintDialog');
   else if (spot.type === 'clock') openQuest();
   else if (spot.type === 'musicbox') send('music_box', {});
+  else if (spot.type === 'person') us.touchMenu(spot.person);
+  else if (spot.type === 'letters' || spot.type === 'parcels') us.open(spot.type);
+  else if (spot.type === 'calendar') us.open('days');
+  else if (spot.type === 'window') us.roof.open();
+  else if (spot.type === 'bowl') us.feed();
   else if (spot.type === 'table' && game) openDialog('gameDialog');
   else if (spot.type === 'item') goItem(spot.item);
   else if (spot.type === 'vinyl') goVinyl();
@@ -1228,6 +1309,9 @@ function useSpot(spot) {
   }
 }
 
+/** Seseorang sebagai "benda" yang bisa ditunjuk. */
+const personSpot = (p) => ({ type: 'person', person: p, label: `Ajak ${p.name}`, x: p.x - 21, y: p.y - (p.seat ? 98 : 84), w: 42, h: 72 });
+
 let hover = null; // benda di bawah kursor, diberi label di layar
 function setHover(spot) {
   hover = spot;
@@ -1237,7 +1321,10 @@ function setHover(spot) {
 $('room').addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse') return;
   const pos = scene.toWorld(e.offsetX, e.offsetY);
-  setHover(session ? hotspotAt(pos.x, pos.y) : null);
+  if (!session) return setHover(null);
+  const spot = hotspotAt(pos.x, pos.y);
+  const person = !spot || spot.type === 'seat' ? personAt(others(), pos.x, pos.y) : null;
+  return setHover(person ? personSpot(person) : spot);
 });
 $('room').addEventListener('pointerleave', () => setHover(null));
 
@@ -1313,7 +1400,8 @@ function updateDock() {
   updateBricksSeat(atTable && !inMeeting());
   $('dropBtn').hidden = !item;
   $('questBtn').hidden = !questCalled || inMeeting();
-  $('held').hidden = !item && !atTable && $('questBtn').hidden;
+  const together = us.dock(inMeeting());
+  $('held').hidden = !item && !atTable && !together && $('questBtn').hidden;
   $('chords').hidden = item !== 'guitar';
   $('sipBtn').hidden = item !== 'coffee';
   if (item) $('dropBtn').textContent = `Taruh ${ITEMS[item].label}`;
@@ -1465,7 +1553,7 @@ function openDialog(id) {
   if (!$(id).open) $(id).showModal();
 }
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
-for (const id of ['gameDialog', 'paintDialog', 'vinylDialog', 'peopleDialog', 'voiceDialog', 'hairDialog', 'accessDialog']) { // puzzle tidak ikut: ketukan meleset saat menggeser keping jangan menutupnya
+for (const id of ['gameDialog', 'paintDialog', 'vinylDialog', 'peopleDialog', 'voiceDialog', 'hairDialog', 'accessDialog', 'usDialog']) { // puzzle tidak ikut: ketukan meleset saat menggeser keping jangan menutupnya
   $(id).addEventListener('pointerdown', (e) => {
     if (e.target === $(id) && !(id === 'gameDialog' && mySide())) $(id).close(); // pemain keluar lewat tombol, bukan ketukan meleset
   });
@@ -2615,7 +2703,7 @@ function browseButtons(root, way) {
   const list = padButtons(root);
   const at = document.activeElement;
   if (!list.includes(at) || (!padFocus && at.closest('header'))) { // baru dibuka: jangan mulai dari tombol Voice atau tutup
-    const held = (root === document.body || root === $('dock')) && list.find((b) => b.closest('#invite, #vote, #held'));
+    const held = (root === document.body || root === $('dock')) && list.find((b) => b.closest('#touchMenu, #invite, #vote, #ask, #held'));
     const first = held || list.find((b) => b.matches('.primary')) || list.find((b) => !b.closest('header')) || list[0];
     const far = (b) => Math.hypot(middle(b).x - padFocus.x, middle(b).y - padFocus.y);
     focusPad(padFocus ? list.reduce((a, b) => (far(b) < far(a) ? b : a), list[0]) : first);
@@ -2637,7 +2725,7 @@ function browseButtons(root, way) {
 }
 
 /** Ada pilihan di atas kolom chat: permainan di meja, barang yang dibawa, atau ajakan. */
-const dockChoices = () => ['invite', 'vote', 'held'].some((id) => !$(id).hidden && padButtons($(id)).length);
+const dockChoices = () => ['invite', 'vote', 'ask', 'held'].some((id) => !$(id).hidden && padButtons($(id)).length);
 
 function showPadHint(keys) {
   const text = JSON.stringify(keys);
@@ -2703,6 +2791,12 @@ function readPad(now) {
       const i = GLYPHS.indexOf(quest.state.glyph);
       pickGlyph(GLYPHS[(i + (pressed.lb ? (i < 0 ? 4 : 3) : 1)) % 4]);
     }
+  } else if (place === 'room' && !$('touchMenu').hidden) {
+    if (pressed.b) $('touchMenu').hidden = true;
+    else {
+      browseButtons($('touchMenu'), nudge);
+      if (pressed.a) document.activeElement?.click();
+    }
   } else if (place === 'room') {
     const p = me();
     const walking = !cross && Math.hypot(move.x, move.y) > 0;
@@ -2722,6 +2816,7 @@ function readPad(now) {
       if (pressed.b || pressed.x) standUp();
     } else if (p) {
       const near = spotsNear(p);
+      near.unshift(...others().filter((o) => distance(o, p) < 75).map(personSpot)); // orang di sebelah didahulukan
       if (pressed.rb) padPick += 1;
       if (pressed.lb) padPick += near.length - 1;
       if (Math.hypot(move.x, move.y)) padPick = 0;
@@ -2743,7 +2838,7 @@ function readPad(now) {
       if (padMenu) {
         padMenu = false;
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); // menu kecil ikut tertutup
-      } else dialog?.close();
+      } else if (dialog !== $('usDialog') || !us.back()) dialog?.close();
       return;
     }
     browseButtons(inSaga ? saga.root() : dialog ?? document.body, nudge);
@@ -2927,8 +3022,9 @@ function toggleButton(id, apply) {
   });
 }
 toggleButton('rainBtn', setRain);
+let filmOn = false; // musik ruangan diam selama menonton
 toggleButton('musicBtn', (on) => {
-  setMusicAudible(on);
+  setMusicAudible(on && !filmOn);
   if (on && track === null) toast('Belum ada lagu. Putar lewat piringan hitam di bawah jendela.');
 });
 toggleButton('soundBtn', (on) => {
@@ -3024,7 +3120,8 @@ function frame(now) {
   let focus = { x: W / 2, y: H };
   if (self) focus = self.seat ? { x: SEATS[self.seat].kind === 'chair' ? W / 2 : self.x, y: self.y, seated: true } : { x: self.x, y: self.y };
 
-  if (saga?.covers) return; // ruang tamunya sedang tertutup dunia 3D
+  us.drawCat(now);
+  if (saga?.covers || $('roofDialog').open) return; // ruang tamunya sedang tertutup dunia 3D
   const sky = outside();
   setRainLevel(sky.rain);
   scene.render({
@@ -3039,6 +3136,7 @@ function frame(now) {
     target: path.at(-1) ?? null,
     hints: hintsNow(now),
     focus,
+    us: us.scene(),
   }, dt, now);
 
   if (!session) {

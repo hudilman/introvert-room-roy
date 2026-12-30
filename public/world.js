@@ -29,7 +29,11 @@ export const CAT_SPOTS = [
   { x: 1205, y: 540, kind: 'stool' },
   { x: 1030, y: 705, kind: 'bean' },
   { x: 540, y: 405 },
+  { x: 468, y: 690, kind: 'bowl' }, // hanya didatangi saat mangkuknya diisi
 ];
+export const BOWL = CAT_SPOTS.at(-1);
+export const BOWL_AT = { x: 424, y: 693 };
+export const BOWL_SPOT = { x: 392, y: 716, dir: 'right' }; // tempat berdiri untuk mengisinya
 export const CAT_SPEED = 75; // px per detik
 
 export const PET_RANGE = 30;
