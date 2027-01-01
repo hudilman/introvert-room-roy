@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="saga/saga.css">
   <link rel="stylesheet" href="brawl/brawl.css">
+  <link rel="stylesheet" href="kota/kota.css">
   <link rel="stylesheet" href="us.css">
 </head>
 <body>
@@ -88,6 +89,7 @@
         <div class="top-info">
           <button id="usBtn" class="pill" title="Kita berdua" aria-label="Kita berdua"><i data-icon="pair"></i><span>Kita</span><b id="usBadge"></b></button>
           <button id="brawlBtn" class="pill" title="Main Gulat Hewan" aria-label="Main Gulat Hewan"><i data-icon="paw"></i><span>Gulat</span></button>
+          <button id="kotaBtn" class="pill" title="Petualangan Kota Barang Hilang" aria-label="Petualangan Kota Barang Hilang"><i data-icon="town"></i><span>Kota</span></button>
           <button id="hairBtn" class="pill" title="Ganti gaya rambut" aria-label="Ganti gaya rambut"><i data-icon="scissors"></i><span>Gaya</span></button>
           <button id="voiceJoin" class="pill" title="Gabung voice chat" aria-label="Gabung voice chat"><i data-icon="mic"></i><span>Voice</span></button>
           <div id="voiceBar" role="group" aria-label="Voice chat" hidden>
@@ -363,6 +365,53 @@
     <div id="puzzleTools" class="puzzle-tools" hidden>
       <button id="puzzlePeek" class="soft" aria-pressed="false">Intip gambar</button>
       <button id="puzzleNew" class="soft">Ganti puzzle</button>
+    </div>
+  </dialog>
+
+  <dialog id="kotaDialog" aria-label="Kota Barang Hilang">
+    <header>
+      <h2>Kota Barang Hilang</h2>
+      <button id="kotaVoice" class="pill"></button>
+      <button class="icon plain" data-close data-icon="close" aria-label="Tutup Kota Barang Hilang"></button>
+      <button class="icon plain" data-k="exit" data-icon="close" aria-label="Keluar dari kota"></button>
+    </header>
+    <div data-k="lobby">
+      <p>Di balik dinding ruangan ini ada kota kecil, tempat semua barang yang pernah hilang. Jamnya berhenti, dan kotanya mulai memudar. Main sendiri atau berempat, progresnya milik satu ruangan.</p>
+      <div class="k-chars" data-k="chars" role="group" aria-label="Pilih tokoh"></div>
+      <p data-k="saved"></p>
+      <button class="primary" data-k="start">Mulai petualangan</button>
+      <p data-k="status" role="status" hidden></p>
+      <button class="k-reset" data-k="reset" hidden>Mulai dari awal</button>
+    </div>
+    <div class="k-stage" data-k="stage">
+      <canvas data-k="canvas" aria-label="Kota Barang Hilang"></canvas>
+      <div class="k-labels" data-k="labels"></div>
+      <div class="k-goals" data-k="goals"></div>
+      <div class="k-right">
+        <div class="k-coin"><i></i><b data-k="coins">0</b></div>
+        <div class="k-town"><span data-k="percent"></span><div class="k-bar"><i data-k="percentBar"></i></div></div>
+        <div class="k-hearts" data-k="hearts" role="img"></div>
+      </div>
+      <div class="k-boss" data-k="boss" hidden><b>Ratu Ngengat</b><div class="k-bar red"><i data-k="bossBar"></i></div><div class="k-bar thin"><i data-k="bossLit"></i></div><small data-k="bossText"></small></div>
+      <div class="k-banner" data-k="banner" role="status"></div>
+      <div class="k-party" data-k="party" role="group" aria-label="Ganti tokoh"></div>
+      <div class="k-low">
+        <div class="k-work" data-k="work" hidden><div class="k-bar"><i data-k="workBar"></i></div></div>
+        <div class="k-prompt" data-k="prompt" hidden><kbd data-k="promptKey">E</kbd><span data-k="promptText"></span><small data-k="promptHow"></small></div>
+        <div class="k-talk" data-k="talk" hidden><b data-k="who"></b><p data-k="line" aria-live="polite"></p><small data-k="nextKey"></small></div>
+        <p class="k-help" data-k="help"></p>
+      </div>
+      <p class="k-note" data-k="note" role="status" hidden></p>
+      <div class="k-touch" data-k="touch" hidden>
+        <div class="k-stick" data-k="stick"><i></i></div>
+        <button type="button" data-k="jump">Lompat</button><button type="button" data-k="hit">Pukul</button><button type="button" data-k="skill">Jurus</button><button type="button" data-k="use" hidden>Pakai</button><button type="button" data-k="swap">Ganti</button>
+      </div>
+      <div class="k-shop" data-k="shop" role="group" aria-label="Toko Kancing" hidden>
+        <h3>Toko Kancing</h3>
+        <p data-k="wallet"></p>
+        <div data-k="wares"></div>
+        <button type="button" class="soft" data-k="shopClose">Kembali ke kota</button>
+      </div>
     </div>
   </dialog>
 

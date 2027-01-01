@@ -11,12 +11,12 @@ const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 /* ---------- Model: banyak bentuk kecil dilebur jadi satu mesh berwarna ---------- */
 
-const ball = new T.SphereGeometry(1, 22, 16);
-const tube = (a, b, h, n = 40) => new T.CylinderGeometry(a, b, h, n);
-const pill = (r, l) => new T.CapsuleGeometry(r, l, 6, 14);
+export const ball = new T.SphereGeometry(1, 22, 16);
+export const tube = (a, b, h, n = 40) => new T.CylinderGeometry(a, b, h, n);
+export const pill = (r, l) => new T.CapsuleGeometry(r, l, 6, 14);
 
 /** Kumpulan bentuk: add(geometri, warna, letak, skala, putaran), lalu mesh(). */
-function mold() {
+export function mold() {
   const parts = [];
   return {
     add(geo, color, p = [0, 0, 0], s = [1, 1, 1], r = [0, 0, 0]) {
@@ -57,9 +57,9 @@ function mold() {
     },
   };
 }
-const MATTE = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
-const SHINY = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.25 });
-const GLOWY = new T.MeshBasicMaterial({ vertexColors: true });
+export const MATTE = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+export const SHINY = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.25 });
+export const GLOWY = new T.MeshBasicMaterial({ vertexColors: true });
 
 const COATS = {
   kucing: ['#e59a52', '#fff0dc'], anjing: ['#c99a6b', '#f7e7cf'], beruang: ['#8a5f45', '#d9b08a'], kelinci: ['#f1e9ee', '#ffd3da'],

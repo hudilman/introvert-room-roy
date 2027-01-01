@@ -84,7 +84,7 @@ export function createPad() {
       heading = way;
       const cross = arrows(g);
       const look = second(g);
-      return { move, look, pressed, nudge, cross: Boolean(cross.x || cross.y), busy: Boolean(way || holding.size || look.x || look.y) };
+      return { move, look, pressed, held: Object.fromEntries([...holding].map((n) => [n, true])), nudge, cross: Boolean(cross.x || cross.y), busy: Boolean(way || holding.size || look.x || look.y) };
     },
     get names() {
       const [a, b, x, y, lb, rb, menu] = NAMES[brandOf(current?.id ?? '')];

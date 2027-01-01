@@ -51,6 +51,7 @@ Yang perlu diketahui:
 | Rakit balok bersama | Duduk di meja tengah, tekan Rakit balok, pilih tokoh atau rakit bebas; pilih balok lalu ketuk tempatnya | Sama |
 | Petualangan berdua | Klik jam dinding, pilih satu dari lima bab, lalu masing-masing pilih satu peran | Sama |
 | Gulat Hewan (2-8 orang) | Tombol Gulat di bar atas, pilih hewan, lalu Mulai | Ikon tapak di bar atas |
+| Kota Barang Hilang (1-4 orang) | Tombol Kota di bar atas, pilih tokoh, lalu Mulai | Ikon rumah di bar atas |
 | Seri 3D "Rumah Pukul 11.11" | Klik jam dinding, lalu Rumah Pukul 11.11 | Sama |
 | Main dengan stick (Xbox, PlayStation, dan sejenisnya) | Analog kiri atau D-pad untuk jalan, tombol bawah (A / ✕) untuk memakai benda yang menyala. Saat duduk, arah memilih permainan dan tombol kanan (B / ○) untuk berdiri; saat membawa barang, D-pad memilih tombolnya. Tombol Menu / Options untuk memilih tombol di layar | Sama, kalau stick-nya tersambung ke HP |
 | Keyboard di petualangan | WASD / panah untuk jalan, `E` pakai benda, `Spasi` dan `Q` tindakan, `1`-`4` simbol atau gaya dansa | - |
@@ -101,6 +102,23 @@ Lima episode bersambung: Bengkel Jam, Rumah Kaca, Perpustakaan Surat, Loteng, da
 - Progres tersimpan per ruangan. Kalau salah satu keluar atau sinyalnya putus, permainan menunggu lalu lanjut dari titik yang sama.
 - Petunjuk terbuka bertahap setelah beberapa menit di teka-teki yang sama (`HINT_SECONDS`). Kalau semua petunjuk sudah keluar, teka-tekinya bisa dilewati asal berdua setuju.
 - Butuh browser dengan WebGL2. Di perangkat lemah gambarnya otomatis lebih ringan; bisa diganti di menu.
+
+## Kota Barang Hilang (petualangan 3D, 1-4 orang)
+
+Di balik dinding ada kota kecil berisi barang yang pernah hilang. Jamnya, Bu Weker, berhenti, dan kotanya memudar. Cari tiga jarumnya (urutannya bebas), rakit ketapel, lalu hadapi Ratu Ngengat.
+
+- **Kaus** mengayun lewat pengait, **Kunci** membuka gembok, **Senter** menyalakan lampu dan menjatuhkan ngengat, **Apus** menghapus coretan dan melayang. Main sendiri bisa berganti tokoh kapan saja; tidak ada teka-teki yang wajib berdua.
+- Satu ruangan punya satu kota: progres, kancing, dan hiasannya tersimpan, dan teman bisa keluar masuk kapan saja.
+- Hancurkan kardus, kaleng, dan stoples untuk kancing, lalu belanjakan di Toko Kancing. Ada 8 foto lama yang tersembunyi.
+
+| Aksi | Keyboard & mouse | Stick | HP |
+| --- | --- | --- | --- |
+| Jalan | WASD / panah | Analog kiri | Jempol kiri |
+| Lompat (Apus: tahan untuk melayang) | `Spasi` | A / ✕ | Lompat |
+| Pukul | `J` / klik kiri | X / □ | Pukul |
+| Jurus (Senter: tahan untuk menyorot) | `K` / klik kanan | B / ○ | Jurus |
+| Bicara, ambil, rakit (tahan) | `E` | Y / △ | Pakai |
+| Ganti tokoh | `Q` | RB / R1 | Ganti |
 
 ## Gulat Hewan (3D, 2-8 orang)
 
@@ -161,6 +179,10 @@ brawl-bots.js          Gulat Hewan: lawan komputer
 public/brawl/rules.js  Gulat Hewan: fisika & enam mode (dipakai server & klien)
 public/brawl/view.js   Gulat Hewan: gambar 3D (Three.js)
 public/brawl/ui.js     Gulat Hewan: kendali, prediksi gerak, tulisan di layar
+kota-server.js         Kota Barang Hilang: progres, musuh, dan bos tiap ruangan
+public/kota/world.js   Kota Barang Hilang: peta, fisika, misi, percakapan (dipakai server & klien)
+public/kota/view.js    Kota Barang Hilang: gambar 3D (Three.js)
+public/kota/ui.js      Kota Barang Hilang: kendali dan tulisan di layar
 public/rtc.js          Sambungan WebRTC antar browser
 public/voice.js        Voice chat
 public/denoise.js      Peredam bising RNNoise

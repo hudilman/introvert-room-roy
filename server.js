@@ -18,6 +18,7 @@ import {
 import { censor } from './kata-kasar.js';
 import { attachSaga } from './saga-server.js';
 import { attachBrawl } from './brawl-server.js';
+import { attachKota } from './kota-server.js';
 import { attachCouple, whoIs } from './couple-server.js';
 
 const PASSWORD_MIN = 8;
@@ -262,7 +263,7 @@ try {
   }
 }
 
-const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest || s.saga || s.gifts?.length || s.couple || s.cat || s.films?.length);
+const hasContent = (s) => Boolean(s.notes.length || s.strokes.length || s.puzzle || s.bricks || s.photos?.length || s.quest || s.saga || s.kota?.coins || s.kota?.f?.temu || s.gifts?.length || s.couple || s.cat || s.films?.length);
 
 let saveTimer = null;
 function writeSaved() {
@@ -573,6 +574,7 @@ function syncGame(room) {
   for (const id of room.questOpen) if (!room.players.has(id)) closeQuest(room, id);
   saga.sync(room);
   brawl.sync(room);
+  kota.sync(room);
   couple.sync(room);
 }
 
@@ -886,6 +888,7 @@ function safely(event, ack, run) {
 
 const saga = attachSaga({ io, save, fail, hintMs: HINT_MS, onEnd: (room) => giveGift(room, 'clock') });
 const brawl = attachBrawl({ io, fail });
+const kota = attachKota({ io, save, fail });
 
 /* ---------- Kita berdua ---------- */
 
@@ -1761,6 +1764,7 @@ io.on('connection', (socket) => {
 
   saga.register(onPlayer);
   brawl.register(onPlayer);
+  kota.register(onPlayer);
   couple.register(onPlayer);
 
   onPlayer('pet_cat', [5, 10], (_data, player, room) => {
