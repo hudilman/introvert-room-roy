@@ -1629,8 +1629,8 @@ export function drawAvatar(c, p, t) {
   if ((idleKind === 'sleep_stand' || idleKind === 'sleep_sit') && !back) {
     // Bubble keluar dari hidung membesar-mengecil
     const bSize = 3.5 + Math.abs(Math.sin(t * 2.1)) * 4.5;
-    oval(c, ex + side * 2 + 2, hy + 5.5, bSize, bSize * 0.9, 'rgba(205, 238, 255, 0.72)');
-    oval(c, ex + side * 2 + 1, hy + 4.5, bSize * 0.35, bSize * 0.35, 'rgba(255, 255, 255, 0.85)');
+    oval(c, side * 10 + 2, hy + 5.5, bSize, bSize * 0.9, 'rgba(205, 238, 255, 0.72)');
+    oval(c, side * 10 + 1, hy + 4.5, bSize * 0.35, bSize * 0.35, 'rgba(255, 255, 255, 0.85)');
   }
   if (idleKind === 'sleep_stand' || idleKind === 'sleep_sit') {
     c.fillStyle = 'rgba(255,240,220,.85)';
